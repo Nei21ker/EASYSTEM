@@ -2,7 +2,6 @@
 import ThemeToggle from '../ui/ThemeToggle.astro';
 import NotificationsBell from './NotificationsBell.astro';
 import ConnectionStatus from './ConnectionStatus.astro';
-import LocalSwitcher from './LocalSwitcher.astro';
 
 interface Props {
   titulo: string;
@@ -45,8 +44,6 @@ const { titulo, subtitulo } = Astro.props;
     <NotificationsBell />
     <ThemeToggle />
   </div>
-  <!-- En el celular va en su propia fila (ancho completo); en pantallas grandes, junto a los controles -->
-  <LocalSwitcher />
 </header>
 
 <script>

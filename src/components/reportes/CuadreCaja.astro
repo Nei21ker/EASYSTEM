@@ -3,7 +3,7 @@
 // Reportes y cuadre (evento easystem:abrir-cuadre); "pagina" = el mismo cuadre incrustado en la página /cuadre, que es
 // lo único que ve el encargado (sin reportes).
 // Compara lo que el sistema esperaba cobrar con cada tipo de cobro contra lo contado y guarda las fotos de respaldo.
-// Encargado: solo su local. Administrador y gerente: eligen cualquier local y ven el estado del día de todos.
+// Usa el local activo del encabezado tanto en la página como en la ventana de Reportes.
 import { TIPOS_FOTO_CUADRE } from '../../utils/cuadre';
 
 const { modo = 'ventana' } = Astro.props as { modo?: 'ventana' | 'pagina' };
@@ -18,37 +18,34 @@ const claseCampo =
 ---
 
 <Envoltura id="cq-dialogo" aria-labelledby="cq-titulo" data-modo={modo} class={claseEnvoltura}>
-  <div class:list={['flex flex-col', !pagina && 'max-h-[94dvh]']}>
+  <div id="cq-marco" class:list={['flex flex-col', !pagina && 'max-h-[94dvh]']}>
     <!-- Cabecera: título, día y local -->
-    <div class="shrink-0 space-y-3 border-b border-slate-200 px-5 pb-4 pt-5 dark:border-slate-800">
+    <div class="shrink-0 space-y-3 border-b border-slate-200 px-4 py-4 dark:border-slate-800 sm:px-5 sm:pt-5">
       <div class="flex items-start justify-between gap-3">
         <div class="min-w-0">
           <h2 id="cq-titulo" class="text-base font-semibold">Cuadre de caja del día</h2>
           <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Compara lo que el sistema espera haber cobrado con lo que realmente hay, y adjunta las fotos de respaldo.
+            Compara lo que el sistema espera haber cobrado con lo que realmente hay.
           </p>
         </div>
         <button id="cq-cerrar-x" type="button" aria-label="Cerrar" class:list={['shrink-0 rounded-md p-1', pagina && 'hidden']} class=" text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">✕</button>
       </div>
 
-      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] items-start gap-2 sm:grid-cols-2 sm:gap-3">
         <div>
           <label for="cq-fecha" class="block text-xs font-medium text-slate-600 dark:text-slate-400">Día</label>
-          <input id="cq-fecha" type="date" class={`mt-1 ${claseCampo}`} />
+          <input id="cq-fecha" type="date" class={`mt-1 min-w-0 ${claseCampo}`} />
         </div>
         <div>
-          <label for="cq-local" class="block text-xs font-medium text-slate-600 dark:text-slate-400">Local</label>
-          <select id="cq-local" class={`mt-1 ${claseCampo}`}></select>
-          <p id="cq-local-fijo" class="mt-1 hidden rounded-lg bg-slate-100 px-3 py-2 text-sm font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200"></p>
+          <p class="text-xs font-medium text-slate-600 dark:text-slate-400">Local activo</p>
+          <p id="cq-local-fijo" class="mt-1 rounded-lg bg-slate-100 px-3 py-2 text-sm font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200"></p>
         </div>
       </div>
 
-      <!-- Administrador y gerente: estado del día en todos los locales -->
-      <div id="cq-chips" class="hidden flex-wrap gap-2"></div>
     </div>
 
     <!-- Contenido -->
-    <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
+    <div id="cq-desplazable" class="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4 sm:px-5">
       <p id="cq-cargando" class="py-8 text-center text-sm text-slate-500 dark:text-slate-400">Cargando el cuadre...</p>
       <p id="cq-error-carga" role="alert" class="hidden rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-500/10 dark:text-red-400"></p>
 
@@ -65,17 +62,19 @@ const claseCampo =
           <p id="cq-resumen" class="mt-2 text-xs font-medium"></p>
         </section>
 
-        <!-- Fotos de respaldo -->
         <section>
-          <h3 class="text-sm font-semibold">Fotos de respaldo</h3>
+          <label for="cq-notas" class="text-sm font-semibold">Referencia u observaciones (opcional)</label>
+          <textarea id="cq-notas" rows="2" maxlength="1000" placeholder="Ej. Cierre del punto 001234" class={`mt-2 ${claseCampo}`}></textarea>
+        </section>
+
+        <details>
+          <summary class="cursor-pointer text-sm font-semibold">Fotos de respaldo (opcional)</summary>
           <div id="cq-fotos" class="mt-3 space-y-4">
             {TIPOS_FOTO_CUADRE.map((t) => (
               <div data-seccion-foto={t.tipo} class="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div class="min-w-0">
-                    <p class="text-sm font-medium">
-                      {t.titulo} <span data-obligatoria={t.tipo} class="ml-1 hidden rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-700 dark:bg-red-500/10 dark:text-red-400">Obligatoria</span>
-                    </p>
+                    <p class="text-sm font-medium">{t.titulo}</p>
                     <p class="text-xs text-slate-500 dark:text-slate-400">{t.ayuda}</p>
                   </div>
                   <button type="button" data-agregar-foto={t.tipo} class="shrink-0 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
@@ -87,12 +86,7 @@ const claseCampo =
             ))}
           </div>
           <input id="cq-archivo" type="file" accept="image/jpeg,image/png,image/webp" multiple class="hidden" />
-        </section>
-
-        <section>
-          <label for="cq-notas" class="text-sm font-semibold">Observaciones</label>
-          <textarea id="cq-notas" rows="2" maxlength="1000" placeholder="Opcional: explica una diferencia, un pago pendiente, etc." class={`mt-2 ${claseCampo}`}></textarea>
-        </section>
+        </details>
 
         <p id="cq-error" role="alert" class="hidden rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-500/10 dark:text-red-400"></p>
         <p id="cq-exito" role="status" class="hidden rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400"></p>
@@ -100,24 +94,66 @@ const claseCampo =
     </div>
 
     <!-- Acciones -->
-    <div class="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3 sm:flex-row sm:justify-end dark:border-slate-800 dark:bg-slate-800/40">
-      <button id="cq-cerrar" type="button" class:list={[pagina && 'hidden']} class="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">Cerrar ventana</button>
-      <button id="cq-imprimir" type="button" class="hidden rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">Imprimir / PDF</button>
-      <button id="cq-reabrir" type="button" class="hidden rounded-lg border border-amber-300 bg-white px-4 py-2.5 text-sm font-semibold text-amber-700 hover:bg-amber-50 dark:border-amber-500/40 dark:bg-transparent dark:text-amber-300">Reabrir cuadre</button>
+    <div class="grid shrink-0 grid-cols-2 gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 sm:flex sm:flex-row-reverse sm:justify-start sm:px-5 dark:border-slate-800 dark:bg-slate-800/40">
+      <button id="cq-finalizar" type="button" class="bg-marca col-span-2 hidden rounded-lg px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60">Cerrar cuadre</button>
       <button id="cq-guardar" type="button" class="hidden rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">Guardar borrador</button>
-      <button id="cq-finalizar" type="button" class="bg-marca hidden rounded-lg px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60">Cerrar cuadre</button>
+      <button id="cq-reabrir" type="button" class="hidden rounded-lg border border-amber-300 bg-white px-4 py-2.5 text-sm font-semibold text-amber-700 hover:bg-amber-50 dark:border-amber-500/40 dark:bg-transparent dark:text-amber-300">Reabrir cuadre</button>
+      <button id="cq-imprimir" type="button" class="hidden rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">Imprimir / PDF</button>
     </div>
   </div>
+  <dialog id="cq-ventas" aria-labelledby="cq-ventas-titulo" class="m-auto w-[min(34rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+    <div class="flex max-h-[88dvh] flex-col">
+      <header class="shrink-0 border-b border-slate-200 p-4 dark:border-slate-700">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <h3 id="cq-ventas-titulo" class="text-base font-semibold">Ventas del día</h3>
+            <p id="cq-ventas-periodo" class="mt-1 text-xs text-slate-500 dark:text-slate-400"></p>
+          </div>
+          <button id="cq-ventas-cerrar" type="button" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">Cerrar</button>
+        </div>
+        <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">Cada monto es lo recibido en esa venta. El esperado del cuadre también toma en cuenta vueltos, devoluciones y reparaciones.</p>
+      </header>
+      <div class="min-h-0 overflow-y-auto px-4">
+        <p id="cq-ventas-estado" class="py-3 text-sm text-slate-500 dark:text-slate-400" role="status"></p>
+        <ul id="cq-ventas-lista" class="divide-y divide-slate-100 dark:divide-slate-800"></ul>
+        <button id="cq-ventas-reintentar" type="button" class="mb-4 hidden rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold dark:border-slate-700">Volver a consultar</button>
+      </div>
+    </div>
+  </dialog>
 </Envoltura>
+
+<style>
+  @media (max-width: 639px) {
+    #cq-dialogo[data-modo='ventana'] {
+      max-height: calc(var(--alto-visible, 100dvh) - 1rem);
+    }
+
+    #cq-dialogo[data-modo='ventana'][data-teclado='true'] {
+      margin-top: calc(var(--arriba-visible, 0px) + 0.5rem);
+      margin-bottom: auto;
+    }
+
+    #cq-dialogo[data-modo='ventana'] #cq-marco {
+      display: block;
+      max-height: inherit;
+      overflow-y: auto;
+      overscroll-behavior-y: contain;
+      scroll-padding-block: 3.5rem;
+    }
+
+    #cq-dialogo[data-modo='ventana'] #cq-desplazable { overflow: visible; }
+  }
+</style>
 
 <script>
   import * as inventoryService from '../../lib/inventoryService';
-  import { esGlobal, veTodosLosLocales } from '../../lib/auth';
+  import { esGlobal } from '../../lib/auth';
   import { alCambiarDatos } from '../../lib/realtime';
   import { reducirImagen } from '../../utils/imagenes';
   import { fechaLocalISO, formatearBolivares, formatearMoneda } from '../../utils/format';
-  import { filasDelCuadre, fotoObligatoria, TOLERANCIA_CUADRE, TIPOS_FOTO_CUADRE } from '../../utils/cuadre';
-  import type { ContadoCuadre, CuadreCaja, EsperadoCuadre, FotoCuadre, Local, MetodoPago, TipoFotoCuadre } from '../../types/database.types';
+  import { filasDelCuadre, TOLERANCIA_CUADRE, TIPOS_FOTO_CUADRE } from '../../utils/cuadre';
+  import { etiquetaMetodoPago } from '../../utils/pagos';
+  import type { ContadoCuadre, CuadreCaja, EsperadoCuadre, FotoCuadre, MetodoPago, TipoFotoCuadre, VentaDelCuadre } from '../../types/database.types';
 
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const dialogo = $<HTMLDialogElement>('cq-dialogo');
@@ -128,14 +164,18 @@ const claseCampo =
     if (!esPagina) dialogo.showModal();
   };
   const campoFecha = $<HTMLInputElement>('cq-fecha');
-  const selectLocal = $<HTMLSelectElement>('cq-local');
   const localFijo = $('cq-local-fijo');
-  const chips = $('cq-chips');
   const cargando = $('cq-cargando');
   const errorCarga = $('cq-error-carga');
   const contenido = $('cq-contenido');
   const estadoEl = $('cq-estado');
   const filasEl = $('cq-filas');
+  const dialogoVentas = $<HTMLDialogElement>('cq-ventas');
+  const estadoVentas = $('cq-ventas-estado');
+  const listaVentas = $('cq-ventas-lista');
+  const horaNegocio = new Intl.DateTimeFormat('es-VE', { timeZone: 'America/Caracas', hour: 'numeric', minute: '2-digit' });
+  let metodoDetalle: MetodoPago | undefined;
+  let detalleConsultado: { clave: string; respuesta: Promise<VentaDelCuadre[]> } | undefined;
   const resumenEl = $('cq-resumen');
   const notas = $<HTMLTextAreaElement>('cq-notas');
   const errorEl = $('cq-error');
@@ -145,12 +185,10 @@ const claseCampo =
   const botonFinalizar = $<HTMLButtonElement>('cq-finalizar');
   const botonReabrir = $<HTMLButtonElement>('cq-reabrir');
 
-  /** Trabaja en cualquier local (administrador, gerente y supervisor): elige el local y ve el estado de todos */
-  let esGlobalUsuario = false;
   /** Reabrir un cuadre cerrado: solo administrador y gerente */
   let puedeReabrir = false;
-  let locales: Local[] = [];
   let localId = '';
+  let localNombre = '';
   let fecha = fechaLocalISO();
   let cuadre: CuadreCaja | null = null;
   let esperado: EsperadoCuadre[] = [];
@@ -173,7 +211,6 @@ const claseCampo =
     return d.innerHTML;
   };
   const cerrado = () => cuadre?.estado === 'CERRADO';
-  const nombreLocal = (id: string) => locales.find((l) => l.id === id)?.nombre ?? 'Local';
 
   /** Lee un monto escrito a mano ("1.234,56", "36,5", "0"); null si está vacío o no es un número. */
   function leerMonto(texto: string): number | null {
@@ -215,10 +252,11 @@ const claseCampo =
       .map((f) => {
         const d = textoDiferencia(f.diferencia, f.enBs);
         return `
-        <div data-fila="${f.metodo}" class="grid grid-cols-2 items-center gap-x-3 gap-y-1 px-4 py-3 sm:grid-cols-[1.4fr_1fr_1.2fr_1fr]">
+        <div data-fila="${f.metodo}" class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-3 py-3 focus-within:bg-brand-50/60 sm:grid-cols-[1.4fr_1fr_1.2fr_1fr] sm:px-4 dark:focus-within:bg-brand-500/10">
           <div class="col-span-2 sm:col-span-1">
             <p class="text-sm font-medium">${escapar(f.etiqueta)}</p>
             <p class="text-xs text-slate-500 dark:text-slate-400">${f.ventas} venta${f.ventas === 1 ? '' : 's'}</p>
+            <button type="button" data-cq-ver-ventas="${f.metodo}" aria-label="Ver ventas de ${escapar(f.etiqueta)}" class="mt-1 cursor-pointer rounded text-xs font-semibold text-brand-700 hover:underline dark:text-brand-300">Ver ventas</button>
           </div>
           <div>
             <p class="text-[10px] uppercase tracking-wide text-slate-400">Esperado</p>
@@ -227,7 +265,7 @@ const claseCampo =
           <div>
             <label for="cq-contado-${f.metodo}" class="text-[10px] uppercase tracking-wide text-slate-400">Contado (${f.enBs ? 'Bs.' : '$'})</label>
             <input id="cq-contado-${f.metodo}" data-contado="${f.metodo}" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${escapar(valores[f.metodo] ?? '')}" ${bloqueado ? 'disabled' : ''}
-              class="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-right text-base tabular-nums text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:disabled:bg-slate-800/50" />
+              class="mt-0.5 min-h-11 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-right text-base font-semibold tabular-nums text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 sm:min-h-0 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:disabled:bg-slate-800/50" />
           </div>
           <div>
             <p class="text-[10px] uppercase tracking-wide text-slate-400">Diferencia</p>
@@ -238,6 +276,65 @@ const claseCampo =
       .join('');
     actualizarResumen();
   }
+
+  async function mostrarVentasPorMetodo(metodo: MetodoPago) {
+    metodoDetalle = metodo;
+    const clave = localId + '/' + fecha;
+    $('cq-ventas-titulo').textContent = 'Ventas · ' + etiquetaMetodoPago(metodo);
+    $('cq-ventas-periodo').textContent = localNombre + ' · ' + new Date(fecha + 'T12:00:00').toLocaleDateString('es-VE');
+    listaVentas.replaceChildren();
+    estadoVentas.textContent = 'Cargando ventas…';
+    $('cq-ventas-reintentar').classList.add('hidden');
+    if (!dialogoVentas.open) dialogoVentas.showModal();
+
+    if (detalleConsultado?.clave !== clave) {
+      detalleConsultado = { clave, respuesta: inventoryService.listarVentasDelCuadre(localId, fecha) };
+    }
+    const consulta = detalleConsultado;
+    try {
+      const ventas = await consulta.respuesta;
+      if (!dialogoVentas.open || clave !== localId + '/' + fecha || metodoDetalle !== metodo || consulta !== detalleConsultado) return;
+      const cobros = ventas.flatMap((v) => v.pagos.filter((p) => p.metodo === metodo).map((p) => ({ venta: v, pago: p })));
+      estadoVentas.textContent = cobros.length ? `${cobros.length} pago${cobros.length === 1 ? '' : 's'}` : 'No hay ventas con este método para el día y local seleccionados.';
+      listaVentas.innerHTML = cobros.map(({ venta, pago }) => {
+        const productos = venta.productos.map((p) => `${p.cantidad} × ${escapar(p.nombre)}`).join(', ');
+        const referencia = metodo === 'BS_PAGO_MOVIL' && venta.referenciaPagoMovil
+          ? `<p class="font-medium">Referencia ${escapar(venta.referenciaPagoMovil)}</p>` : '';
+        const cashea = venta.cashea;
+        return `<li class="space-y-1 py-3 text-sm">
+          <div class="flex items-start justify-between gap-3 font-semibold">
+            <span>Folio #${venta.folio} <span class="font-normal text-slate-500 dark:text-slate-400">· ${horaNegocio.format(new Date(venta.fecha))}</span></span>
+            <span class="shrink-0 tabular-nums">${pago.monto_bs == null ? formatearMoneda(pago.monto_usd) : formatearBolivares(pago.monto_bs)}</span>
+          </div>
+          ${referencia}
+          ${cashea ? `<p class="break-words text-xs text-brand-700 dark:text-brand-300">
+            <strong>Cashea · Orden ${escapar(cashea.orden)}</strong>
+            · Venta ${formatearMoneda(cashea.inicial_usd + cashea.financiado_usd)}
+            · Inicial ${formatearMoneda(cashea.inicial_usd)}
+            · Financiado ${formatearMoneda(cashea.financiado_usd)}
+          </p>` : ''}
+          <p class="text-xs text-slate-600 dark:text-slate-300">${venta.cliente ? escapar(venta.cliente) : 'Sin datos del cliente'}${venta.vendedor ? ' · Atendió ' + escapar(venta.vendedor) : ''}</p>
+          ${productos ? `<p class="break-words text-xs text-slate-600 dark:text-slate-300">${productos}</p>` : ''}
+        </li>`;
+      }).join('');
+    } catch (error) {
+      if (consulta !== detalleConsultado) return;
+      detalleConsultado = undefined;
+      if (!dialogoVentas.open || metodoDetalle !== metodo) return;
+      estadoVentas.textContent = error instanceof Error ? error.message : 'No se pudieron consultar las ventas.';
+      $('cq-ventas-reintentar').classList.remove('hidden');
+    }
+  }
+
+  filasEl.addEventListener('click', (evento) => {
+    const boton = (evento.target as HTMLElement).closest<HTMLButtonElement>('[data-cq-ver-ventas]');
+    const metodo = boton?.dataset.cqVerVentas as MetodoPago | undefined;
+    if (metodo) void mostrarVentasPorMetodo(metodo);
+  });
+  $('cq-ventas-cerrar').addEventListener('click', () => dialogoVentas.close());
+  $('cq-ventas-reintentar').addEventListener('click', () => {
+    if (metodoDetalle) void mostrarVentasPorMetodo(metodoDetalle);
+  });
 
   /** Actualiza solo los textos de diferencia y el resumen (sin reconstruir los campos que se están escribiendo). */
   function actualizarDiferencias() {
@@ -313,8 +410,6 @@ const claseCampo =
           ),
         ].join('') || '<p class="text-xs text-slate-400">Sin fotos todavía.</p>';
 
-      const obligatoria = document.querySelector<HTMLElement>(`[data-obligatoria="${t.tipo}"]`)!;
-      obligatoria.classList.toggle('hidden', !fotoObligatoria(t.tipo, esperado) || bloqueado);
       document.querySelector<HTMLButtonElement>(`[data-agregar-foto="${t.tipo}"]`)!.disabled = bloqueado || ocupado;
     }
     // Los enlaces firmados se piden una vez; al llegar se completan las imágenes
@@ -358,6 +453,7 @@ const claseCampo =
   // --- Carga -----------------------------------------------------------------------------------------
   /** `silencioso`: actualización en vivo (no oculta lo que se ve ni borra los avisos). */
   async function cargar(silencioso = false) {
+    if (!localId) return;
     const id = ++cargaId;
     if (!silencioso) {
       errorCarga.classList.add('hidden');
@@ -393,65 +489,29 @@ const claseCampo =
     cargando.classList.add('hidden');
     contenido.classList.remove('hidden');
     pintarTodo();
-    void pintarChips();
   }
 
-  /** Administrador / gerente: cómo va el día en cada local (Sin cuadre / Borrador / Cerrado, con aviso de diferencias). */
-  async function pintarChips() {
-    if (!esGlobalUsuario) return;
-    let cuadres: CuadreCaja[] = [];
-    try {
-      cuadres = await inventoryService.listarCuadresDelDia(fecha);
-    } catch {
-      /* sin conexión: se muestran sin estado */
-    }
-    chips.innerHTML = locales
-      .map((l) => {
-        const c = cuadres.find((x) => x.local_id === l.id);
-        let estado = 'Sin cuadre';
-        let clases = 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300';
-        if (c?.estado === 'ABIERTO') {
-          estado = 'Borrador';
-          clases = 'border-amber-300 text-amber-700 dark:border-amber-500/40 dark:text-amber-300';
-        } else if (c) {
-          const conDif = filasDelCuadre(c.esperado, c.contado).some((f) => f.diferencia !== null && Math.abs(f.diferencia) > TOLERANCIA_CUADRE);
-          estado = conDif ? 'Cerrado · con diferencia' : 'Cerrado · cuadra';
-          clases = conDif ? 'border-red-300 text-red-700 dark:border-red-500/40 dark:text-red-300' : 'border-emerald-300 text-emerald-700 dark:border-emerald-500/40 dark:text-emerald-300';
-        }
-        const activo = l.id === localId ? 'ring-2 ring-brand-500' : '';
-        return `<button type="button" data-chip-local="${l.id}" class="rounded-full border px-3 py-1 text-xs font-medium ${clases} ${activo}"><span class="font-semibold">${escapar(l.nombre)}</span> · ${estado}</button>`;
-      })
-      .join('');
-  }
-
-  // --- Abrir / cambiar día o local ------------------------------------------------------------------------
+  // --- Abrir / cambiar día ------------------------------------------------------------------------
   async function abrir() {
     const contexto = await inventoryService.obtenerContextoLocal();
-    if (!contexto) return;
-    esGlobalUsuario = veTodosLosLocales(contexto.sesion.rol);
+    if (!contexto || (!esPagina && dialogo.open)) return;
     puedeReabrir = esGlobal(contexto.sesion.rol);
-    locales = esGlobalUsuario ? contexto.locales : contexto.locales.filter((l) => l.id === contexto.sesion.local_id);
-    if (locales.length === 0) {
-      errorCarga.textContent = 'Tu usuario no tiene un local asignado: pídele al administrador que te asigne uno.';
-      errorCarga.classList.remove('hidden');
-      cargando.classList.add('hidden');
-      mostrarVentana();
-      return;
-    }
     fecha = fechaLocalISO();
     campoFecha.value = fecha;
     campoFecha.max = fecha;
-    localId = contexto.local?.id ?? locales[0].id;
-    if (!locales.some((l) => l.id === localId)) localId = locales[0].id;
-    selectLocal.innerHTML = locales.map((l) => `<option value="${l.id}">${escapar(l.nombre)}</option>`).join('');
-    selectLocal.value = localId;
-    // El encargado ve su local fijo; administrador, gerente y supervisor eligen
-    selectLocal.classList.toggle('hidden', !esGlobalUsuario);
-    localFijo.classList.toggle('hidden', esGlobalUsuario);
-    localFijo.textContent = nombreLocal(localId);
-    chips.classList.toggle('hidden', !esGlobalUsuario);
-    chips.classList.toggle('flex', esGlobalUsuario);
+    localId = contexto.local?.id ?? '';
+    localNombre = contexto.local ? [contexto.local.sede, contexto.local.nombre].filter(Boolean).join(' · ') : '';
+    localFijo.textContent = localNombre || 'Sin local seleccionado';
+    campoFecha.disabled = !localId;
     mostrarVentana();
+    if (!localId) {
+      errorCarga.textContent = contexto.locales.length
+        ? 'Selecciona un local en el encabezado para hacer su cuadre de caja.'
+        : 'Tu usuario no tiene un local asignado. Pídele al administrador que te asigne uno.';
+      errorCarga.classList.remove('hidden');
+      cargando.classList.add('hidden');
+      return;
+    }
     await cargar();
   }
 
@@ -470,22 +530,6 @@ const claseCampo =
     }
     fecha = campoFecha.value;
     void cargar();
-  });
-
-  function cambiarLocal(id: string) {
-    if (id === localId) return;
-    if (!confirmarDescarteSiHaceFalta()) {
-      selectLocal.value = localId;
-      return;
-    }
-    localId = id;
-    selectLocal.value = id;
-    void cargar();
-  }
-  selectLocal.addEventListener('change', () => cambiarLocal(selectLocal.value));
-  chips.addEventListener('click', (e) => {
-    const id = (e.target as HTMLElement).closest<HTMLElement>('[data-chip-local]')?.dataset.chipLocal;
-    if (id) cambiarLocal(id);
   });
 
   // --- Edición ----------------------------------------------------------------------------------------------
@@ -688,7 +732,7 @@ const claseCampo =
 
       const estadoTexto = cerrado() ? 'CERRADO' : 'BORRADOR';
       const meta = [
-        ['Local', nombreLocal(localId)],
+        ['Local', localNombre],
         ['Día', fecha_larga],
         ['Registrado por', cuadre?.registrado_nombre ?? sesion?.nombre ?? '—'],
         ...(cerrado() && cuadre?.cerrado_en ? [['Cerrado', `${fmt(cuadre.cerrado_en)}${cuadre.cerrado_por ? ` por ${cuadre.cerrado_por}` : ''}`]] : []),
@@ -708,8 +752,8 @@ const claseCampo =
     )
     .join('')}</tbody>
 </table>
-<h2>Observaciones</h2>
-<div>${notas.value.trim() ? escapar(notas.value.trim()).replace(/\n/g, '<br />') : 'Sin observaciones.'}</div>
+<h2>Referencia u observaciones</h2>
+<div>${notas.value.trim() ? escapar(notas.value.trim()).replace(/\n/g, '<br />') : 'Sin referencia ni observaciones.'}</div>
 <h2>Fotos de respaldo</h2>
 ${grupos.join('')}
 <div class="cp-firmas"><div class="cp-firma">Encargado / quien cuadra</div><div class="cp-firma">Revisado por</div></div>
@@ -747,7 +791,6 @@ ${grupos.join('')}
     if (!confirmarDescarteSiHaceFalta()) return;
     if (!esPagina) dialogo.close();
   }
-  $('cq-cerrar').addEventListener('click', cerrarVentana);
   $('cq-cerrar-x').addEventListener('click', cerrarVentana);
   dialogo.addEventListener('cancel', (e) => {
     if (!confirmarDescarteSiHaceFalta()) e.preventDefault();
@@ -763,9 +806,11 @@ ${grupos.join('')}
   if (esPagina) void abrir();
 
   // Actualización en vivo: otro dispositivo cambió el cuadre o hubo ventas; no se toca lo que se está escribiendo
+  alCambiarDatos(['ventas'], () => {
+    detalleConsultado = undefined;
+    if (dialogoVentas.open && metodoDetalle) void mostrarVentasPorMetodo(metodoDetalle);
+  });
   alCambiarDatos(['cuadres_caja', 'ventas', 'devoluciones'], async () => {
-    if (!visible() || ocupado) return;
-    await pintarChips();
-    if (!sucio && !ocupado) await cargar(true);
+    if (visible() && !sucio && !ocupado) await cargar(true);
   });
 </script>

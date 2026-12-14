@@ -1,12 +1,34 @@
 // Piezas de interfaz compartidas por las listas de productos (módulo Productos y
 // buscador del Dashboard): así las dos se ven y se comportan igual.
-import type { ModeloTelefono, ProductoConRelaciones } from '../types/database.types';
+import type { ModeloTelefono, ProductoConRelaciones, UnidadProducto } from '../types/database.types';
+import { esCodigoUnidad, normalizarReferencia } from './codigos';
 import { esStockBajo } from './format';
 
 export const CHIPS_VISIBLES = 2;
 
 export const normalizarTexto = (t: string) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 export const compararNatural = (a: string, b: string) => a.localeCompare(b, 'es', { numeric: true });
+
+export function textoBusquedaProducto(producto: Pick<ProductoConRelaciones, 'nombre' | 'referencia' | 'codigo_barras'>): string {
+  return normalizarTexto([producto.nombre, producto.referencia ?? '', producto.codigo_barras].join(' '));
+}
+
+/** Resuelve la etiqueta sin ampliar el catálogo que el usuario está viendo. */
+export async function buscarProductoEscaneado<Producto extends Pick<ProductoConRelaciones, 'id' | 'referencia' | 'codigo_barras'>>(
+  lectura: string,
+  productosActuales: () => readonly Producto[],
+  consultarUnidad: (codigo: string) => Promise<Pick<UnidadProducto, 'producto_id'> | null>
+): Promise<Producto | null> {
+  const codigo = lectura.trim();
+  if (!codigo) return null;
+  const codigoUnidad = codigo.toUpperCase();
+  if (esCodigoUnidad(codigoUnidad)) {
+    const unidad = await consultarUnidad(codigoUnidad);
+    if (unidad) return productosActuales().find((p) => p.id === unidad.producto_id) ?? null;
+  }
+  const referencia = normalizarReferencia(codigo);
+  return productosActuales().find((p) => p.codigo_barras === codigo || (referencia !== null && p.referencia === referencia)) ?? null;
+}
 
 export function escaparHtml(texto: string): string {
   const div = document.createElement('div');

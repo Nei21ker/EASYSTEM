@@ -5,17 +5,20 @@
 //     modelos y el importador en lote: solo administrador y gerente
 //   · inventario por local: administrador y gerente (cualquier local accesible) y el encargado (el suyo), y solo el
 //     MÍNIMO y el alta: el stock cambia únicamente por movimientos (trigger de la base de datos)
-import { alcanceDe, conLimitesDeEncargado, esAdministrador, esGerencia, esGlobal, localAccesible, type Sesion } from '../authz';
+import { alcanceDe, conLimitesDeEncargado, esAdministrador, esGerencia, esGlobal, localAccesible, puedeElegirLocal, type Sesion } from '../authz';
+import { LOCALES_BARQUICENTER, puedeOperarLocalRestringido, ROL_ENCARGADO_BARQUICENTER } from '../../lib/constantes-locales';
+import { puedeGuardarPrecioDeCaja } from '../../lib/permisosPrecios';
 import { avisarCambio, sentenciasCambio } from '../cambios';
 import type { Entorno } from '../entorno';
 import { ErrorApi } from '../errores';
 import { listarConInventario, listarStockBajo as repoStockBajo, obtenerPorCodigo, obtenerPorId, type ProductoConInventario } from '../repos/productos';
 import { cargarLocales } from '../repos/locales';
 import { ahoraISO, nuevoId, redondear2 } from '../util';
+import { LIMITE_RETIRO_LOCAL, MOTIVO_RETIRO_LOCAL, RETIRO_NO_COINCIDE, type ExistenciasConfirmadas } from '../../utils/retiroLocal';
 import { normalizarNombre } from '../../utils/altaRapida';
 import { construirCodigoUnidad, construirReferencia, esPrefijoValido, generarCodigosInternos, sugerirPrefijo } from '../../utils/codigos';
 import { errorCantidadCarga, productoEnCarga, TIPO_LOCAL_CARGA } from '../../utils/cargaInicial';
-import { errorPrecioBs, esMonedaPrecio, normalizarPrecioBs, usdDesdeBs, type MonedaPrecio } from '../../utils/precioBs';
+import { errorPrecioBs, esMonedaPrecio, normalizarPrecioBs, normalizarPreciosCaja, usdDesdeBs, type CambioPrecioCaja, type GrupoPrecioFijoBs, type MonedaPrecio, type PrecioGuardadoCaja } from '../../utils/precioBs';
 import { marcas, tramos } from './movimientos';
 import { tasaVigente } from './tasas';
 import type { Local, ModeloTelefono, Producto, ProductoStockBajo } from '../../types/database.types';
@@ -31,6 +34,19 @@ function exigirGerencia(sesion: Sesion): void {
 }
 function exigirGlobal(sesion: Sesion): void {
   if (!esGlobal(sesion.rol)) throw sinPermiso();
+}
+
+/** Los cambios al catálogo compartido no deben alcanzar productos que maneja otra sede. */
+async function exigirCatalogoPropio(env: Entorno, sesion: Sesion, ids: string[]): Promise<void> {
+  if (sesion.rol !== ROL_ENCARGADO_BARQUICENTER) return;
+  const locales = marcas(LOCALES_BARQUICENTER.length);
+  for (const bloque of tramos(ids)) {
+    const ajeno = await env.DB.prepare(`SELECT p.id FROM productos p WHERE p.id IN (${marcas(bloque.length)})
+      AND (NOT EXISTS (SELECT 1 FROM inventario_local i WHERE i.producto_id = p.id AND i.local_id IN (${locales}))
+        OR EXISTS (SELECT 1 FROM inventario_local i WHERE i.producto_id = p.id AND i.local_id NOT IN (${locales})))
+      LIMIT 1`).bind(...bloque, ...LOCALES_BARQUICENTER, ...LOCALES_BARQUICENTER).first();
+    if (ajeno) throw sinPermiso('Solo puedes editar en el catálogo productos exclusivos de Barquicenter.');
+  }
 }
 
 export interface DatosProducto {
@@ -169,20 +185,28 @@ async function exigirNombresLibres(env: Entorno, nombres: string[], excluirId?: 
 }
 
 // --- Lectura ------------------------------------------------------------------------------------------------
+function catalogoVisible(sesion: Sesion, producto: ProductoConInventario): ProductoConInventario {
+  if (sesion.rol !== ROL_ENCARGADO_BARQUICENTER) return producto;
+  return { ...producto, precio_compra: 0, stock_actual: producto.inventario.reduce((total, fila) => total + fila.stock_actual, 0) };
+}
+
 export async function listarProductos(env: Entorno, sesion: Sesion): Promise<ProductoConInventario[]> {
-  return listarConInventario(env, await alcanceDe(env, sesion));
+  const productos = await listarConInventario(env, await alcanceDe(env, sesion));
+  return sesion.rol === ROL_ENCARGADO_BARQUICENTER ? productos.map(p => catalogoVisible(sesion, p)) : productos;
 }
 
 export async function obtenerProductoPorCodigo(env: Entorno, sesion: Sesion, codigo: string): Promise<ProductoConInventario | null> {
-  return obtenerPorCodigo(env, await alcanceDe(env, sesion), codigo);
+  const producto = await obtenerPorCodigo(env, await alcanceDe(env, sesion), codigo);
+  return producto && catalogoVisible(sesion, producto);
 }
 
 export async function obtenerProductoPorId(env: Entorno, sesion: Sesion, id: string): Promise<ProductoConInventario | null> {
-  return obtenerPorId(env, await alcanceDe(env, sesion), id);
+  const producto = await obtenerPorId(env, await alcanceDe(env, sesion), id);
+  return producto && catalogoVisible(sesion, producto);
 }
 
-export async function listarStockBajo(env: Entorno, sesion: Sesion, localId?: string): Promise<ProductoStockBajo[]> {
-  return repoStockBajo(env, await alcanceDe(env, sesion, localId));
+export async function listarStockBajo(env: Entorno, sesion: Sesion, localId?: string, campana?: import('../../utils/alertasStock').ConsultaCampanaStock): Promise<ProductoStockBajo[]> {
+  return repoStockBajo(env, await alcanceDe(env, sesion, localId), campana);
 }
 
 // --- Productos -------------------------------------------------------------------------------------------------
@@ -225,6 +249,7 @@ export async function crearProducto(env: Entorno, sesion: Sesion, datos: DatosPr
 export async function actualizarProducto(env: Entorno, sesion: Sesion, id: string, cambios: Partial<DatosProducto>): Promise<Producto> {
   exigirGerencia(sesion);
   await alcanceDe(env, sesion);
+  await exigirCatalogoPropio(env, sesion, [id]);
   validarProducto(cambios, false);
 
   const actual = await env.DB.prepare('SELECT * FROM productos WHERE id = ?').bind(id).first<Producto>();
@@ -294,7 +319,8 @@ export async function actualizarProducto(env: Entorno, sesion: Sesion, id: strin
     }
     await avisarCambio(env.DB, ['productos']);
   }
-  return (await env.DB.prepare('SELECT * FROM productos WHERE id = ?').bind(id).first<Producto>())!;
+  const actualizado = (await env.DB.prepare('SELECT * FROM productos WHERE id = ?').bind(id).first<Producto>())!;
+  return sesion.rol === ROL_ENCARGADO_BARQUICENTER ? { ...actualizado, precio_compra: 0 } : actualizado;
 }
 
 const MOTIVO_CON_HISTORIAL = 'Ya tiene ventas, traslados, bajas u otros movimientos: borrarlo haría desaparecer ese historial. Retira su stock con una baja (Mercancía → Descargo).';
@@ -359,6 +385,65 @@ export async function eliminarProductosLote(
   };
 }
 
+/** Retira la ficha del local. Registra una baja por el stock confirmado y conserva el catálogo y el historial. */
+export async function quitarProductosDelLocal(
+  env: Entorno,
+  sesion: Sesion,
+  localId: string,
+  ids: string[],
+  existencias: ExistenciasConfirmadas[] = [],
+): Promise<{ eliminados: string[]; bloqueados: { id: string; nombre: string; motivo: string }[]; unidadesRetiradas: number }> {
+  exigirGlobal(sesion);
+  await alcanceDe(env, sesion, localId);
+  const db = env.DB;
+  if (!(await db.prepare('SELECT 1 FROM locales WHERE id = ?').bind(localId).first())) throw new ErrorApi(404, 'Local no encontrado.', 'no_existe');
+  if (ids.length > LIMITE_RETIRO_LOCAL) throw new ErrorApi(400, `Se pueden eliminar hasta ${LIMITE_RETIRO_LOCAL} productos por petición.`, 'lote_grande');
+  if (!ids.length) return { eliminados: [], bloqueados: [], unidadesRetiradas: 0 };
+
+  const esperadas = new Map(existencias.map((fila) => [fila.id, fila.stock]));
+  const pedido = JSON.stringify([...new Set(ids)].map((id) => ({ id, stock: esperadas.get(id) ?? 0, movimiento: nuevoId() })));
+  const ahora = ahoraISO();
+  const seleccion = `WITH seleccion AS (
+    SELECT value ->> '$.id' AS id, value ->> '$.stock' AS stock, value ->> '$.movimiento' AS movimiento FROM json_each(?)
+  )`;
+  const codigos = `SELECT u.codigo FROM unidades_producto u
+    WHERE u.local_id = i.local_id AND u.producto_id = i.producto_id AND u.estado = 'DISPONIBLE'`;
+  const movimientoAplicado = `SELECT 1 FROM movimientos_inventario m WHERE m.id = s.movimiento`;
+
+  // El lote compara el stock, registra la baja (que lo descuenta por trigger), retira las etiquetas
+  // y quita únicamente las fichas que ya quedaron vacías dentro de la misma transacción.
+  const [bajas, , retiro, pendientes] = await db.batch<{ id: string; cantidad: number; nombre: string }>([
+    db.prepare(`${seleccion}
+      INSERT INTO movimientos_inventario (id, producto_id, tipo, cantidad, fecha, motivo, local_id, unidad_codigos)
+      SELECT s.movimiento, i.producto_id, 'BAJA', i.stock_actual, ?, ?, i.local_id,
+        (SELECT json_group_array(codigo) FROM (${codigos}))
+      FROM seleccion s
+      JOIN inventario_local i ON i.producto_id = s.id
+      JOIN productos p ON p.id = i.producto_id
+      WHERE i.local_id = ? AND i.stock_actual = s.stock AND i.stock_actual > 0
+        AND (SELECT COUNT(*) FROM (${codigos})) = CASE WHEN p.control_por_cantidad = 1 THEN 0 ELSE i.stock_actual END
+      RETURNING producto_id AS id, cantidad`).bind(pedido, ahora, MOTIVO_RETIRO_LOCAL, localId),
+    db.prepare(`${seleccion}
+      UPDATE unidades_producto SET estado = 'BAJA', baja_motivo = NULL, baja_nota = ?, baja_en = ?, baja_por = ?
+      WHERE local_id = ? AND estado = 'DISPONIBLE'
+        AND producto_id IN (SELECT s.id FROM seleccion s WHERE EXISTS (${movimientoAplicado}))`).bind(pedido, MOTIVO_RETIRO_LOCAL, ahora, sesion.nombre, localId),
+    db.prepare(`${seleccion}
+      DELETE FROM inventario_local AS i WHERE i.local_id = ? AND i.stock_actual = 0
+        AND i.producto_id IN (SELECT s.id FROM seleccion s WHERE s.stock = 0 OR EXISTS (${movimientoAplicado}))
+        AND NOT EXISTS (${codigos})
+      RETURNING producto_id AS id`).bind(pedido, localId),
+    db.prepare(`${seleccion}
+      SELECT p.id, p.nombre FROM seleccion s JOIN inventario_local i ON i.producto_id = s.id JOIN productos p ON p.id = i.producto_id
+      WHERE i.local_id = ?`).bind(pedido, localId),
+    ...sentenciasCambio(db, ['inventario_local', 'movimientos_inventario', 'unidades_producto'], localId),
+  ]);
+  return {
+    eliminados: retiro.results.map((f) => f.id),
+    bloqueados: pendientes.results.map((f) => ({ id: f.id, nombre: f.nombre, motivo: RETIRO_NO_COINCIDE })),
+    unidadesRetiradas: bajas.results.reduce((total, f) => total + f.cantidad, 0),
+  };
+}
+
 /** Máximo de productos que cambian de precio en una sola petición de «Cambiar precios en lote». */
 const LIMITE_PRECIOS_LOTE = 3000;
 /** Ids por sentencia UPDATE (D1 admite ~100 parámetros por sentencia; 3 son del precio). */
@@ -369,6 +454,7 @@ export interface CambioPreciosLote {
   moneda: MonedaPrecio;
   /** Dólares si `moneda` es USD; bolívares si es BS. */
   precio: number;
+  grupoBs?: GrupoPrecioFijoBs;
 }
 
 /**
@@ -378,11 +464,20 @@ export interface CambioPreciosLote {
  */
 export async function cambiarPreciosLote(env: Entorno, sesion: Sesion, datos: CambioPreciosLote): Promise<{ actualizados: number; precio_venta: number }> {
   exigirGerencia(sesion);
-  await alcanceDe(env, sesion);
+  const { grupoBs } = datos;
+  await alcanceDe(env, sesion, grupoBs?.localId);
   if (!esMonedaPrecio(datos.moneda)) throw new ErrorApi(400, 'La moneda del precio debe ser USD o BS.', 'datos_invalidos');
+  if (grupoBs) {
+    if (datos.moneda !== 'BS' || errorPrecioBs(grupoBs.precioActual)) {
+      throw new ErrorApi(400, 'Elige un precio fijo actual y un nuevo precio en bolívares.', 'precio_bs_invalido');
+    }
+    const tipo = await env.DB.prepare('SELECT tipo FROM locales WHERE id = ?').bind(grupoBs.localId).first('tipo');
+    if (tipo !== 'vidrios') throw new ErrorApi(400, 'El cambio por precio fijo actual se aplica al local de Vidrios.', 'datos_invalidos');
+  }
   const unicos = [...new Set(datos.ids)];
   if (unicos.length === 0) throw new ErrorApi(400, 'Elige al menos un producto.', 'datos_invalidos');
   if (unicos.length > LIMITE_PRECIOS_LOTE) throw new ErrorApi(400, `Se pueden cambiar hasta ${LIMITE_PRECIOS_LOTE} productos por vez.`, 'lote_grande');
+  await exigirCatalogoPropio(env, sesion, unicos);
 
   let precioVenta: number;
   let precioBs: number | null;
@@ -400,17 +495,54 @@ export async function cambiarPreciosLote(env: Entorno, sesion: Sesion, datos: Ca
   }
 
   const sentencias: D1PreparedStatement[] = [];
+  // La selección se comprueba dentro de cada UPDATE, incluso si otra sesión cambió los precios después de abrir el diálogo.
+  const condicionGrupo = grupoBs
+    ? " AND moneda_precio = 'BS' AND precio_bs = ? AND EXISTS (SELECT 1 FROM inventario_local i WHERE i.producto_id = productos.id AND i.local_id = ?)"
+    : '';
+  const parametrosGrupo = grupoBs ? [grupoBs.precioActual, grupoBs.localId] : [];
   for (let i = 0; i < unicos.length; i += IDS_POR_SENTENCIA) {
     const trozo = unicos.slice(i, i + IDS_POR_SENTENCIA);
     sentencias.push(
       env.DB
-        .prepare(`UPDATE productos SET precio_venta = ?, moneda_precio = ?, precio_bs = ? WHERE id IN (${trozo.map(() => '?').join(', ')})`)
-        .bind(precioVenta, datos.moneda, precioBs, ...trozo)
+        .prepare(`UPDATE productos SET precio_venta = ?, moneda_precio = ?, precio_bs = ? WHERE id IN (${trozo.map(() => '?').join(', ')})${condicionGrupo}`)
+        .bind(precioVenta, datos.moneda, precioBs, ...trozo, ...parametrosGrupo)
     );
   }
   const resultados = await env.DB.batch([...sentencias, ...sentenciasCambio(env.DB, ['productos'], null)]);
   const actualizados = resultados.slice(0, sentencias.length).reduce((suma, r) => suma + (r.meta.changes ?? 0), 0);
   return { actualizados, precio_venta: precioVenta };
+}
+
+/** Guarda los precios permanentes escritos en caja en el catálogo compartido. */
+export async function guardarPreciosDeCaja(env: Entorno, sesion: Sesion, moneda: MonedaPrecio, cambios: CambioPrecioCaja[]): Promise<PrecioGuardadoCaja[]> {
+  if (!puedeGuardarPrecioDeCaja(sesion.rol, sesion.userId)) throw sinPermiso();
+  if (sesion.rol === 'supervisor') await alcanceDe(env, sesion);
+  let precios: CambioPrecioCaja[];
+  try {
+    precios = normalizarPreciosCaja(moneda, cambios);
+  } catch (err) {
+    throw new ErrorApi(400, (err as Error).message, 'datos_invalidos');
+  }
+  if (moneda === 'BS' && !await tasaVigente(env)) throw new ErrorApi(409, SIN_TASA, 'sin_tasa');
+
+  // La cuenta de coincidencias impide actualizaciones parciales si se eliminó algún producto.
+  const actualizar = env.DB.prepare(`
+    WITH nuevos AS (SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.precio') AS precio FROM json_each(?))
+    UPDATE productos SET moneda_precio = ?,
+      precio_bs = CASE WHEN ? = 'BS' THEN nuevos.precio END,
+      precio_venta = CASE WHEN ? = 'BS' THEN round(nuevos.precio /
+        (SELECT tasa FROM tasas_cambio ORDER BY created_at DESC, rowid DESC LIMIT 1), 6) ELSE nuevos.precio END
+    FROM nuevos
+    WHERE productos.id = nuevos.id
+      AND (SELECT COUNT(*) FROM productos p JOIN nuevos n ON n.id = p.id) = ?
+    RETURNING id, moneda_precio, precio_bs, precio_venta
+  `).bind(JSON.stringify(precios), moneda, moneda, moneda, precios.length);
+  const aviso = env.DB.prepare(`INSERT INTO cambios (tabla, local_id, version)
+    SELECT 'productos', '', 1 WHERE changes() > 0
+    ON CONFLICT (tabla, local_id) DO UPDATE SET version = version + 1`);
+  const [resultado] = await env.DB.batch<PrecioGuardadoCaja>([actualizar, aviso]);
+  if (resultado.results.length !== precios.length) throw new ErrorApi(409, 'Un producto ya no está en el catálogo. Recarga la venta.', 'producto_no_existe');
+  return resultado.results;
 }
 
 /** Importador CSV: crea productos nuevos (solo administrador y gerente). Hasta 100 por petición; todo o nada. */
@@ -436,7 +568,17 @@ export async function crearProductosLote(env: Entorno, sesion: Sesion, filas: Da
 }
 
 /** Inserta productos nuevos en UN lote atómico (referencia y prefijo incluidos). Quien llama ya validó permisos, datos y códigos repetidos. */
-async function insertarProductosNuevos(env: Entorno, sesion: Sesion, filas: DatosProducto[]): Promise<{ id: string; codigo_barras: string; nombre: string; referencia: string; prefijo_codigo: string }[]> {
+interface ProductoNuevoCatalogo {
+  id: string;
+  codigo_barras: string;
+  nombre: string;
+  referencia: string;
+  prefijo_codigo: string;
+}
+
+type GuardarAlta = (nuevos: ProductoNuevoCatalogo[], sentencias: D1PreparedStatement[]) => Promise<void>;
+
+async function insertarProductosNuevos(env: Entorno, sesion: Sesion, filas: DatosProducto[], guardar?: GuardarAlta): Promise<ProductoNuevoCatalogo[]> {
   const marcas = await marcasConocidas(env);
   const prefijos = filas.map((f) => (f.prefijo_codigo !== undefined ? prefijoIndicado(f.prefijo_codigo) : sugerirPrefijo(f.nombre.trim(), f.categoria.trim(), marcas)));
   const referencias = await reservarReferencias(env, prefijos);
@@ -449,21 +591,25 @@ async function insertarProductosNuevos(env: Entorno, sesion: Sesion, filas: Dato
   }));
   const ahora = ahoraISO();
   const precios = await Promise.all(filas.map((f) => resolverPrecio(env, f)));
+  const nuevos = creados.map(({ id, codigo_barras, prefijo, referencia, f }) =>
+    ({ id, codigo_barras, nombre: f.nombre.trim(), referencia, prefijo_codigo: prefijo }));
   try {
-    await env.DB.batch(
-      creados.map(({ id, codigo_barras, prefijo, referencia, f }, i) =>
+    const sentencias = creados.map(({ id, codigo_barras, prefijo, referencia, f }, i) =>
         env.DB
           .prepare('INSERT INTO productos (id, codigo_barras, nombre, categoria, precio_compra, precio_venta, moneda_precio, precio_bs, stock_minimo, imagen_url, prefijo_codigo, referencia, control_por_cantidad, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
           // El encargado no ve ni fija el precio de compra
           .bind(id, codigo_barras, f.nombre.trim(), f.categoria.trim(), conLimitesDeEncargado(sesion.rol) ? 0 : redondear2(f.precio_compra ?? 0), precios[i].precio_venta, precios[i].moneda_precio, precios[i].precio_bs, f.stock_minimo ?? 5, f.imagen_url ?? null, prefijo, referencia, f.control_por_cantidad === 1 ? 1 : 0, ahora)
-      )
     );
+    if (guardar) await guardar(nuevos, [...sentencias, ...sentenciasCambio(env.DB, ['productos'], null)]);
+    else await env.DB.batch(sentencias);
   } catch (err) {
-    if (esViolacionUnica(err)) throw new ErrorApi(409, 'Alguno de los códigos de barras ya existe.', 'codigo_repetido');
+    if (esViolacionUnica(err) && (!guardar || /productos\.codigo_barras/i.test((err as Error).message))) {
+      throw new ErrorApi(409, 'Alguno de los códigos de barras ya existe.', 'codigo_repetido');
+    }
     throw err;
   }
-  await avisarCambio(env.DB, ['productos']);
-  return creados.map(({ id, codigo_barras, prefijo, referencia, f }) => ({ id, codigo_barras, nombre: f.nombre.trim(), referencia, prefijo_codigo: prefijo }));
+  if (!guardar) await avisarCambio(env.DB, ['productos']);
+  return nuevos;
 }
 
 export interface FilaAltaRapida {
@@ -487,7 +633,7 @@ const MAX_NOMBRE_ALTA = 120;
  * se genera aquí (a continuación del mayor existente) y el stock mínimo queda en 0 (sin alertas); el stock llega después por el
  * ingreso. Lo puede usar quien crea productos (administrador, gerente y encargado). Todo o nada.
  */
-export async function crearProductosRapidos(env: Entorno, sesion: Sesion, filas: FilaAltaRapida[]) {
+export async function crearProductosRapidos(env: Entorno, sesion: Sesion, filas: FilaAltaRapida[], guardar?: GuardarAlta) {
   exigirGerencia(sesion);
   await alcanceDe(env, sesion);
   if (filas.length === 0) return [];
@@ -515,7 +661,7 @@ export async function crearProductosRapidos(env: Entorno, sesion: Sesion, filas:
     }));
     completas.forEach((f) => validarProducto(f, true));
     try {
-      return await insertarProductosNuevos(env, sesion, completas);
+      return await insertarProductosNuevos(env, sesion, completas, guardar);
     } catch (err) {
       if (err instanceof ErrorApi && err.codigo === 'codigo_repetido' && intento < 3) continue;
       throw err;
@@ -527,6 +673,7 @@ export async function crearProductosRapidos(env: Entorno, sesion: Sesion, filas:
 export async function establecerCompatibilidades(env: Entorno, sesion: Sesion, productoId: string, modeloIds: string[]): Promise<void> {
   exigirGerencia(sesion);
   await alcanceDe(env, sesion);
+  await exigirCatalogoPropio(env, sesion, [productoId]);
   if (modeloIds.length > 500) throw new ErrorApi(400, 'Demasiados modelos en una sola petición.', 'lote_grande');
   try {
     await env.DB.batch([
@@ -692,8 +839,7 @@ export async function establecerCantidadEnCarga(env: Entorno, sesion: Sesion, pr
   }
   sentencias.push(
     env.DB.prepare('UPDATE productos SET stock_actual = (SELECT COALESCE(SUM(stock_actual), 0) FROM inventario_local WHERE producto_id = ?) WHERE id = ?').bind(productoId, productoId),
-    ...sentenciasCambio(env.DB, ['inventario_local', 'unidades_producto'], localId),
-    ...sentenciasCambio(env.DB, ['productos'], null)
+    ...sentenciasCambio(env.DB, ['inventario_local', 'unidades_producto'], localId)
   );
   await env.DB.batch(sentencias);
   const resultado = await env.DB.prepare('SELECT stock_actual FROM inventario_local WHERE local_id = ? AND producto_id = ?').bind(localId, productoId).first<{ stock_actual: number }>();
@@ -732,9 +878,11 @@ export async function eliminarModelo(env: Entorno, sesion: Sesion, id: string): 
 }
 
 // --- Locales -----------------------------------------------------------------------------------------------------------------
-/** Administrador, gerente, supervisor y contador ven todos los locales; el resto, solo el suyo. */
+/** Locales que el usuario puede seleccionar o consultar para su módulo. */
 export async function listarLocalesVisibles(env: Entorno, sesion: Sesion): Promise<Local[]> {
   const locales = await cargarLocales(env);
-  if (esAdministrador(sesion.rol) || esGlobal(sesion.rol) || sesion.rol === 'supervisor' || sesion.rol === 'contador') return locales;
-  return locales.filter((l) => l.id === sesion.localId);
+  if (sesion.rol === 'contador') return locales;
+  return locales.filter((l) =>
+    puedeOperarLocalRestringido(l.id, sesion.rol, sesion.userId) &&
+    (puedeElegirLocal(sesion.rol, sesion.localId) || l.id === sesion.localId));
 }

@@ -1,7 +1,8 @@
-// Reglas puras del cuadre de caja diario: qué se esperaba, qué se contó, qué fotos hacen falta.
+// Reglas del cuadre de caja diario: montos esperados, contados y diferencias.
 // Sin acceso a datos: lo usan inventoryService (valida al cerrar) y la ventana del cuadre (muestra diferencias).
-import type { ContadoCuadre, Devolucion, EsperadoCuadre, FotoCuadre, MetodoPago, TipoFotoCuadre, Venta } from '../types/database.types';
-import { esMetodoBolivares, METODOS_PAGO } from './pagos';
+import type { ContadoCuadre, Devolucion, EsperadoCuadre, MetodoPago, TipoFotoCuadre, Venta, VentaDelCuadre } from '../types/database.types';
+import { esMetodoBolivares, METODOS_PAGO, pagosDeVenta } from './pagos';
+import { esClienteSinDatos } from './clienteSinDatos';
 import { resumirPorMetodo } from './ventasResumen';
 
 /** Diferencias menores a esto (un centavo) se consideran "cuadra". */
@@ -11,20 +12,14 @@ export interface TipoFoto {
   tipo: TipoFotoCuadre;
   titulo: string;
   ayuda: string;
-  /** Tipos de cobro que esa foto respalda: si el sistema esperaba dinero en alguno, la foto es obligatoria al cerrar */
-  metodos: MetodoPago[];
 }
 
 export const TIPOS_FOTO_CUADRE: TipoFoto[] = [
-  { tipo: 'PAGO_MOVIL', titulo: 'Capturas de pagos móviles', ayuda: 'Una captura por cada pago móvil recibido en el día.', metodos: ['BS_PAGO_MOVIL'] },
-  { tipo: 'BINANCE', titulo: 'Pagos por Binance USDT', ayuda: 'Captura de cada pago recibido por Binance.', metodos: ['BINANCE_USDT'] },
-  { tipo: 'EFECTIVO', titulo: 'Efectivo', ayuda: 'Foto del efectivo contado (bolívares y dólares).', metodos: ['BS_EFECTIVO', 'USD_EFECTIVO'] },
-  { tipo: 'CIERRE_PUNTO', titulo: 'Cierre del punto de venta', ayuda: 'Foto del comprobante de cierre (lote) del punto.', metodos: ['BS_PUNTO_VENTA'] },
+  { tipo: 'PAGO_MOVIL', titulo: 'Capturas de pagos móviles', ayuda: 'Comprobantes de pagos móviles recibidos en el día.' },
+  { tipo: 'BINANCE', titulo: 'Pagos por Binance USDT', ayuda: 'Comprobantes de pagos recibidos por Binance.' },
+  { tipo: 'EFECTIVO', titulo: 'Efectivo', ayuda: 'Foto del efectivo contado (bolívares y dólares).' },
+  { tipo: 'CIERRE_PUNTO', titulo: 'Cierre del punto de venta', ayuda: 'Foto del comprobante de cierre (lote) del punto.' },
 ];
-
-export function tipoFoto(tipo: string): TipoFoto | undefined {
-  return TIPOS_FOTO_CUADRE.find((t) => t.tipo === tipo);
-}
 
 const centavos = (n: number) => Math.round(n * 100) / 100;
 
@@ -39,6 +34,19 @@ export function esperadoDelDia(
     usd: centavos(r.totalUsd),
     bs: centavos(r.totalBs),
   }));
+}
+
+export function ventaDelCuadre(venta: Pick<Venta, 'folio' | 'fecha' | 'cliente_cedula' | 'cliente_nombre' | 'vendedor_nombre' | 'referencia_pago_movil' | 'items' | 'pagos' | 'metodo_pago' | 'total' | 'total_bs' | 'cashea'>): VentaDelCuadre {
+  return {
+    folio: venta.folio,
+    fecha: venta.fecha,
+    cliente: esClienteSinDatos(venta) ? null : venta.cliente_nombre || null,
+    vendedor: venta.vendedor_nombre ?? null,
+    referenciaPagoMovil: venta.referencia_pago_movil ?? null,
+    productos: venta.items.map(({ nombre, cantidad }) => ({ nombre, cantidad })),
+    pagos: pagosDeVenta(venta),
+    ...(venta.cashea ? { cashea: venta.cashea } : {}),
+  };
 }
 
 /** El monto esperado en la moneda en que se cuenta ese tipo de cobro (Bs en los BS_*, $ en los demás). */
@@ -76,25 +84,13 @@ export function filasDelCuadre(esperado: EsperadoCuadre[], contado: ContadoCuadr
   });
 }
 
-/** ¿Hay movimiento esperado en alguno de los tipos de cobro que respalda esta foto? */
-export function fotoObligatoria(tipo: TipoFotoCuadre, esperado: EsperadoCuadre[]): boolean {
-  const t = tipoFoto(tipo);
-  if (!t) return false;
-  return esperado.some((e) => t.metodos.includes(e.metodo) && Math.abs(montoEsperado(e)) > TOLERANCIA_CUADRE / 2);
-}
-
 /** Motivo por el que todavía no se puede cerrar el cuadre, o null si está completo. */
-export function problemaParaCerrar(esperado: EsperadoCuadre[], contado: ContadoCuadre[], fotos: FotoCuadre[]): string | null {
+export function problemaParaCerrar(esperado: EsperadoCuadre[], contado: ContadoCuadre[]): string | null {
   for (const fila of filasDelCuadre(esperado, contado)) {
     if (fila.contado === null && Math.abs(fila.esperado) > TOLERANCIA_CUADRE / 2) {
       return `Escribe cuánto hay en "${fila.etiqueta}" (el sistema esperaba ${fila.enBs ? 'Bs. ' : '$'}${fila.esperado.toFixed(2)}).`;
     }
     if (fila.contado !== null && fila.contado < 0) return `El monto de "${fila.etiqueta}" no puede ser negativo.`;
-  }
-  for (const t of TIPOS_FOTO_CUADRE) {
-    if (fotoObligatoria(t.tipo, esperado) && !fotos.some((f) => f.tipo === t.tipo)) {
-      return `Falta al menos una foto en "${t.titulo}".`;
-    }
   }
   return null;
 }

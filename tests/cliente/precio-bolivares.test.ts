@@ -1,7 +1,8 @@
 // Modo demo (LocalStorage): mismas reglas que el servidor para el precio fijo en bolívares y el cambio de precios en lote.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { htmlPrecioDual } from '../../src/utils/format';
-import { PRECIO_BS_MAXIMO, errorPrecioBs, leerPrecioEscrito, textoPrecioCampo, precioEnBolivares, tienePrecioEnBs, usdDesdeBs } from '../../src/utils/precioBs';
+import { PRECIO_BS_MAXIMO, contarPreciosFijosBs, errorPrecioBs, leerPrecioEscrito, textoPrecioCampo, precioEnBolivares, tienePrecioEnBs, usdDesdeBs } from '../../src/utils/precioBs';
+import { LOCAL_VIDRIOS_ID } from '../../src/lib/constantes-locales';
 
 function almacenSimulado() {
   const datos = new Map<string, string>();
@@ -26,6 +27,31 @@ async function cargarServicio() {
 }
 
 const vidrio = (n: number, extra: object = {}) => ({ codigo_barras: `20000000000${n}0`, nombre: `Vidrio sencillo modelo ${n}`, categoria: 'Vidrios Templados', precio_venta: 1.22, ...extra });
+
+it('agrupa los montos fijos actuales ordenados y excluye los precios en dólares', () => {
+  expect([...contarPreciosFijosBs([
+    { moneda_precio: 'BS', precio_bs: 2200 },
+    { moneda_precio: 'BS', precio_bs: 1100 },
+    { moneda_precio: 'USD', precio_bs: 1100 },
+    { moneda_precio: 'BS', precio_bs: 1100 },
+  ])]).toEqual([[1100, 2], [2200, 1]]);
+});
+
+it('en Vidrios actualiza solo el monto fijo elegido, incluso si se enviaron otros IDs', async () => {
+  localStorage.setItem('easystem:local-activo', LOCAL_VIDRIOS_ID);
+  const s = await cargarServicio();
+  await s.registrarTasa(900);
+  const a = await s.crearProducto(vidrio(1, { moneda_precio: 'BS', precio_bs: 1100 }));
+  const b = await s.crearProducto(vidrio(2, { moneda_precio: 'BS', precio_bs: 2200, control_por_cantidad: 1 }));
+  const c = await s.crearProducto(vidrio(3, { precio_venta: 1100 / 900 }));
+  const ids = [a.id, b.id, c.id];
+  expect(await s.cambiarPreciosLote(ids, 'BS', 1300, { localId: LOCAL_VIDRIOS_ID, precioActual: 1100 })).toMatchObject({ actualizados: 1 });
+  expect(await s.cambiarPreciosLote(ids, 'BS', 2400, { localId: LOCAL_VIDRIOS_ID, precioActual: 2200 })).toMatchObject({ actualizados: 1 });
+  const actualizados = (await s.listarProductos()).filter((p) => ids.includes(p.id));
+  expect(actualizados.find((p) => p.id === a.id)?.precio_bs).toBe(1300);
+  expect(actualizados.find((p) => p.id === b.id)?.precio_bs).toBe(2400);
+  expect(actualizados.find((p) => p.id === c.id)?.moneda_precio).toBe('USD');
+});
 
 beforeEach(() => {
   const almacen = almacenSimulado();

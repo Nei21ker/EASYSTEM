@@ -30,7 +30,7 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
 <DashboardLayout
   titulo="Mercancía"
   subtitulo="Ingreso: lo que llega y sus etiquetas. Descargo: traslados y bajas. Inventario: hoja para contar lo que hay en el local. Cambio: mercancía por mercancía con otro local (Local Vidrios)"
-  roles={['administrador', 'gerente', 'supervisor', 'encargado']}
+  roles={['administrador', 'gerente', 'supervisor', 'utility', 'encargado']}
 >
   <div class="grid grid-cols-3 gap-2 has-[#mc-tab-cambio:not(.hidden)]:grid-cols-4 sm:flex sm:flex-wrap" role="tablist" aria-label="Mercancía">
     <button id="mc-tab-ingreso" type="button" role="tab" aria-selected="true" class="rounded-lg border px-2 py-2 text-center text-sm font-semibold transition sm:px-4">Ingreso</button>
@@ -137,9 +137,6 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
     <aside class="space-y-4">
       <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <h2 class="text-sm font-semibold text-slate-900 dark:text-white">Etiquetas</h2>
-        <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-          Cada etiqueta lleva el código ÚNICO de una unidad y el nombre del producto: al venderla, el sistema sabe cuál unidad salió y no se puede vender dos veces. Elige el tipo de código y el tamaño de tu papel de etiquetas.
-        </p>
         <label for="ig-tipo" class={`mt-4 ${claseEtiqueta}`}>Tipo de código</label>
         <select id="ig-tipo" class={`mt-1 ${claseCampo}`}>
           {TIPOS_CODIGO_ETIQUETA.map((t) => <option value={t.id}>{t.nombre}</option>)}
@@ -171,9 +168,6 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
         <div class="mt-1 overflow-x-auto rounded-lg bg-slate-100 p-3 dark:bg-slate-800/60">
           <div id="ig-previa" class="inline-block border border-slate-300 bg-white shadow-sm"></div>
         </div>
-        <p class="mt-3 text-xs text-slate-500 dark:text-slate-400">
-          Al pulsar "Imprimir etiquetas" se preparan las etiquetas como imágenes de este tamaño para descargarlas y abrirlas en la app de tu impresora (WePrint). En la app, deja el tamaño de papel de la etiqueta y sin escala.
-        </p>
       </section>
     </aside>
   </div>
@@ -246,10 +240,12 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
         </div>
         <p id="ig-galeria-error" role="alert" class="hidden rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-500/10 dark:text-red-400"></p>
       </div>
-      <div class="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-200 px-5 py-3 dark:border-slate-800 sm:flex-row sm:justify-end sm:py-4">
-        <button id="ig-galeria-cerrar" type="button" class="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">Cerrar</button>
-        <button id="ig-galeria-descargar" type="button" class="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">Descargar</button>
-        <button id="ig-galeria-listo" type="button" class="bg-marca disabled:opacity-50 rounded-lg px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:brightness-110">Ya las imprimí</button>
+      <div class="flex shrink-0 flex-col gap-2 border-t border-slate-200 px-5 py-3 dark:border-slate-800 sm:py-4">
+        <button id="ig-galeria-descargar" type="button" class="self-stretch rounded-lg disabled:opacity-50 border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">Descargar</button>
+        <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <button id="ig-galeria-cerrar" type="button" class="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">Cerrar</button>
+          <button id="ig-galeria-listo" type="button" class="bg-marca disabled:opacity-50 rounded-lg px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:brightness-110">Ya las imprimí</button>
+        </div>
       </div>
     </div>
   </dialog>
@@ -313,6 +309,7 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
   import { agruparUnidadesParaReimprimir, resumenReimpresion } from '../utils/reimpresion';
   import { motivoDeIngreso } from '../utils/proveedor';
   import type { ProductoConRelaciones, UnidadProducto } from '../types/database.types';
+  import type { GrupoCorreccion } from '../types/correcciones';
 
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const buscar = $<HTMLInputElement>('ig-buscar');
@@ -815,8 +812,10 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
   let galeriaCodigos: string[] = [];
   /** La galería abierta es una reimpresión: al terminar se anota como reimpresión y no cambia la fecha de la primera impresión */
   let galeriaEsReimpresion = false;
+  let galeriaDescargaAutomatica = false;
   /** Las etiquetas de esta galería ya se anotaron como impresas (al descargar o al pulsar Listo; solo una vez por galería) */
   let galeriaAnotada = false;
+  let galeriaEsCorreccion = false;
   /** La galería abierta no incluyó todas las etiquetas pedidas (tope por tira): el lote no se vacía solo */
   let galeriaHayRestantes = false;
   /** Las últimas etiquetas que se dieron por impresas (para ofrecer reimprimirlas si alguna salió mal) */
@@ -883,11 +882,18 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
   }
 
   /** Abre la galería con esas etiquetas (hasta MAX_ETIQUETAS_POR_PDF por vez, en un PDF) lista para mandarla a la impresora. */
-  async function abrirGaleria(etiquetas: { codigo: string; nombre: string }[], esReimpresion: boolean, descargaAutomatica = false) {
+  window.addEventListener('easystem:imprimir-correccion', ((e: CustomEvent<{ grupo: GrupoCorreccion; reimpresion: boolean }>) => {
+    const { grupo, reimpresion } = e.detail;
+    void abrirGaleria(grupo.codigos.map(codigo => ({ codigo, nombre: grupo.producto_nombre })), reimpresion, false, true);
+  }) as EventListener);
+
+  async function abrirGaleria(etiquetas: { codigo: string; nombre: string }[], esReimpresion: boolean, descargaAutomatica = false, esCorreccion = false) {
+    galeriaEsCorreccion = esCorreccion;
     const envio = etiquetas.slice(0, MAX_ETIQUETAS_POR_PDF);
     const muchas = envio.length > MAX_ETIQUETAS_POR_TIRA;
     for (const opcion of Array.from(galeriaModo.options)) if (opcion.value !== 'pdf') opcion.disabled = muchas;
     galeriaEsReimpresion = esReimpresion;
+    galeriaDescargaAutomatica = descargaAutomatica;
     galeriaAnotada = false;
     galeriaHayRestantes = etiquetas.length > envio.length;
     galeriaEtiquetas = envio.map((e) => ({ codigo: e.codigo, nombre: e.nombre }));
@@ -903,7 +909,9 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
     const avisoAuto = $('ig-galeria-auto-aviso');
     const confirmar = $<HTMLButtonElement>('ig-galeria-listo');
     $('ig-galeria-opciones').classList.toggle('hidden', descargaAutomatica);
-    $('ig-galeria-descargar').classList.toggle('hidden', descargaAutomatica);
+    const descargar = $('ig-galeria-descargar');
+    descargar.textContent = descargaAutomatica ? 'Volver a descargar PDF' : 'Descargar';
+    descargar.classList.toggle('hidden', descargaAutomatica);
     $('ig-galeria-cerrar').classList.toggle('hidden', descargaAutomatica);
     avisoAuto.classList.toggle('hidden', !descargaAutomatica);
     avisoAuto.textContent = descargaAutomatica ? 'Preparando el PDF…' : '';
@@ -917,9 +925,14 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
       $('ig-galeria-cerrar').classList.remove('hidden');
       return;
     }
-    descargarArchivos([galeriaPdf]);
-    avisoAuto.textContent = 'Abre el PDF descargado en WePrint. Cuando termines de imprimir, pulsa «Ya las imprimí».';
+    descargar.classList.remove('hidden');
     confirmar.disabled = false;
+    avisoAuto.textContent = 'Abre el PDF en WePrint. Si lo necesitas otra vez, pulsa «Volver a descargar PDF».';
+    try {
+      descargarArchivos([galeriaPdf]);
+    } catch {
+      avisoAuto.textContent = 'La descarga automática no se pudo iniciar. Pulsa «Volver a descargar PDF».';
+    }
   }
 
   galeriaModo.addEventListener('change', actualizarBotonesGaleria);
@@ -987,7 +1000,7 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
 
   $('ig-galeria-descargar').addEventListener('click', () => {
     descargarArchivos(archivosDelModo());
-    void anotarImpresas();
+    if (!galeriaDescargaAutomatica) void anotarImpresas();
   });
   $('ig-galeria-cerrar').addEventListener('click', cerrarGaleria);
   galeria.addEventListener('cancel', (e) => {
@@ -1012,7 +1025,7 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
     await anotarImpresas(); // si ya se anotó al descargar, no vuelve a contar (una reimpresión no se suma dos veces)
     // Todo salió bien (ya se registró el ingreso, se anotaron las etiquetas y se imprimieron todas): el lote ya cumplió, se vacía solo
     // para no tener que subir hasta "Vaciar lote". Si algo quedó pendiente (unidades sin registrar, sin red) se deja como está.
-    if (!esReimpresion && galeriaAnotada && !galeriaHayRestantes && lote.length > 0 && lote.every((l) => l.cantidad === 0)) {
+    if (!galeriaEsCorreccion && !esReimpresion && galeriaAnotada && !galeriaHayRestantes && lote.length > 0 && lote.every((l) => l.cantidad === 0)) {
       lote = [];
       guardarLote();
       pintarLote();
@@ -1325,7 +1338,7 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
     }
     mostrarCamposPersonalizados();
 
-    alCambiarDatos(['inventario_local', 'productos', 'unidades_producto'], refrescarExistencias);
+    alCambiarDatos(['inventario_local', 'productos', 'unidades_producto'], refrescarExistencias, undefined, contexto?.local?.id);
     lote = leerLote().filter((l) => lista.some((p) => p.id === l.id));
     cargarSinEtiqueta();
     const parametros = new URLSearchParams(window.location.search);

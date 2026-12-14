@@ -36,15 +36,18 @@
       return;
     }
 
-    if (!estado.online) {
+    if (!estado.online || estado.baseDatosIndisponible) {
       contenedor.className = `flex ${ESTILOS.offline}`;
       punto.className = 'h-2 w-2 shrink-0 rounded-full bg-red-500';
-      texto.textContent = estado.pendientes > 0 ? `Sin conexión · ${estado.pendientes} por sincronizar` : 'Sin conexión';
-      botonSincronizar.classList.add('hidden');
+      const situacion = estado.baseDatosIndisponible ? 'Servidor temporalmente indisponible' : 'Sin conexión';
+      texto.textContent = estado.pendientes > 0 ? `${situacion} · ${estado.pendientes} por sincronizar` : situacion;
+      botonSincronizar.classList.toggle('hidden', !estado.online || estado.pendientes === 0);
     } else if (estado.pendientes > 0) {
       contenedor.className = `flex ${ESTILOS.pendiente}`;
       punto.className = 'h-2 w-2 shrink-0 rounded-full bg-amber-500';
-      texto.textContent = `${estado.pendientes} venta${estado.pendientes === 1 ? '' : 's'} por sincronizar`;
+      texto.textContent = estado.enRevision
+        ? `${estado.enRevision} en revisión · ${estado.pendientes} por sincronizar`
+        : `${estado.pendientes} por sincronizar`;
       botonSincronizar.classList.remove('hidden');
     } else {
       contenedor.className = 'hidden';
@@ -54,9 +57,12 @@
   botonSincronizar.addEventListener('click', async () => {
     botonSincronizar.disabled = true;
     botonSincronizar.textContent = 'Sincronizando...';
-    await inventoryService.sincronizarPendientes();
-    botonSincronizar.disabled = false;
-    botonSincronizar.textContent = 'Sincronizar';
+    try {
+      await inventoryService.sincronizarPendientes();
+    } finally {
+      botonSincronizar.disabled = false;
+      botonSincronizar.textContent = 'Sincronizar';
+    }
   });
 
   inventoryService.suscribirseAEstadoConexion(pintar);

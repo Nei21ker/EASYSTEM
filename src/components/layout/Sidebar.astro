@@ -125,7 +125,7 @@ function esActivo(href: string, tambien: string[] = []) {
     (document.getElementById('nav-usuario-nombre') as HTMLParagraphElement).textContent = sesion.nombre;
     (document.getElementById('nav-usuario-rol') as HTMLParagraphElement).textContent = ETIQUETAS_ROL[sesion.rol];
     (document.getElementById('nav-usuario-local') as HTMLParagraphElement).textContent =
-      esSinLocal(sesion.rol) ? 'Acceso a todos los locales' : (local?.nombre ?? 'Sin local asignado');
+      esSinLocal(sesion.rol, sesion.local_id) ? 'Acceso a todos los locales' : (local?.nombre ?? 'Sin local asignado');
     (document.getElementById('nav-usuario-iniciales') as HTMLSpanElement).textContent = sesion.nombre
       .split(' ')
       .map((palabra) => palabra[0])

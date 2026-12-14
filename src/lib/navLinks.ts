@@ -1,4 +1,5 @@
 import type { Rol } from './auth';
+import { rolEnLista } from './constantes-locales';
 import type { TipoLocal } from '../types/database.types';
 
 export interface EnlaceNav {
@@ -14,9 +15,9 @@ export interface EnlaceNav {
 }
 
 // El técnico (acceso mínimo) solo ve «Servicio técnico»: sus trabajos y lo que ganó; el resto del sistema no le aparece.
-const TODOS: Rol[] = ['administrador', 'gerente', 'supervisor', 'encargado', 'vendedor'];
-const GERENCIA: Rol[] = ['administrador', 'gerente', 'supervisor', 'encargado'];
-const CAJA: Rol[] = ['administrador', 'gerente', 'supervisor', 'encargado', 'vendedor'];
+const TODOS: Rol[] = ['administrador', 'gerente', 'supervisor', 'utility', 'encargado', 'vendedor'];
+const GERENCIA: Rol[] = ['administrador', 'gerente', 'supervisor', 'utility', 'encargado'];
+const CAJA: Rol[] = ['administrador', 'gerente', 'supervisor', 'utility', 'encargado', 'vendedor'];
 
 export const enlacesNav: EnlaceNav[] = [
   { href: '/', etiqueta: 'Página principal', icono: 'M3 12l9-9 9 9M5 10v10a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V10', roles: TODOS },
@@ -65,7 +66,7 @@ export const enlacesNav: EnlaceNav[] = [
     href: '/cuadre',
     etiqueta: 'Cuadre de caja',
     icono: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 7h8M8 11h2m4 0h2M8 15h2m4 0h2',
-    roles: ['supervisor', 'encargado'],
+    roles: ['supervisor', 'utility', 'encargado'],
   },
   {
     // Compras de mercancía nueva y pérdidas por local, anotadas a mano (solo administrador y gerente)
@@ -98,6 +99,12 @@ export const enlacesNav: EnlaceNav[] = [
     icono: 'M22 12h-4l-3 9L9 3l-3 9H2',
     roles: ['administrador'],
   },
+  {
+    href: '/admin/consumo-cloudflare',
+    etiqueta: 'Consumo',
+    icono: 'M3 3v18h18M8 16v-4m5 4V9m5 7V5',
+    roles: ['administrador'],
+  },
 ];
 
 /**
@@ -105,7 +112,7 @@ export const enlacesNav: EnlaceNav[] = [
  * "Todos los locales" del administrador. Es solo de interfaz: los datos siguen protegidos en el servidor.
  */
 export function enlaceVisible(enlace: EnlaceNav, rol: Rol, tipoLocal: TipoLocal | null, vistaTodos: boolean): boolean {
-  if (!enlace.roles.includes(rol)) return false;
+  if (!rolEnLista(rol, enlace.roles)) return false;
   if (enlace.soloTipoLocal && !vistaTodos && tipoLocal !== enlace.soloTipoLocal) return false;
   return true;
 }

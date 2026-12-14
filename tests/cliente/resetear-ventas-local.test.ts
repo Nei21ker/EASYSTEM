@@ -59,7 +59,10 @@ describe('demo: resetearVentas de un solo local', () => {
     expect(ventasEnDb().map((v) => v.local_id).sort()).toEqual([LOCAL_ACCESORIOS_ID, LOCAL_VIDRIOS_ID].sort());
 
     expect(await vidrios.resetearVentas({ localId: LOCAL_VIDRIOS_ID, simular: true })).toMatchObject({ ventas: 1, piezas: 2, simulado: true });
-    const r = await vidrios.resetearVentas({ localId: LOCAL_VIDRIOS_ID });
+    await expect(vidrios.resetearVentas({ localId: LOCAL_VIDRIOS_ID })).rejects.toThrow(/RESETEAR/);
+    await expect(vidrios.resetearVentas({ localId: LOCAL_VIDRIOS_ID, confirmacion: 'RESETEAR', clave: 'incorrecta' })).rejects.toThrow(/contraseña/);
+    expect(ventasEnDb()).toHaveLength(2);
+    const r = await vidrios.resetearVentas({ localId: LOCAL_VIDRIOS_ID, confirmacion: 'RESETEAR', clave: 'admin123' });
 
     expect(r).toMatchObject({ ventas: 1, piezas: 2, simulado: false });
     // Las ventas del otro local siguen ahí
@@ -75,7 +78,7 @@ describe('demo: resetearVentas de un solo local', () => {
     expect(db.ventas).toHaveLength(1);
 
     const aqui = await cargarComo('admin@edwardaccesorios.com', 'admin123', LOCAL_ACCESORIOS_ID);
-    expect(await aqui.resetearVentas()).toMatchObject({ ventas: 1 });
+    expect(await aqui.resetearVentas({ confirmacion: 'RESETEAR', clave: 'admin123' })).toMatchObject({ ventas: 1 });
   });
 });
 

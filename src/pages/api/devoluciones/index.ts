@@ -15,4 +15,7 @@ export const GET = conSesion(({ env, sesion, request }) => {
 });
 
 /** Registra una devolución o cambio (solo administrador, gerente y encargado). */
-export const POST = conSesion(async ({ env, sesion, request }) => guardarDevolucion(env, sesion, (await leerJson(request, esquemaDevolucion)) as never));
+export const POST = conSesion(async ({ env, sesion, request }) => {
+  const { movimientos_en_servidor, ...datos } = await leerJson(request, esquemaDevolucion);
+  return guardarDevolucion(env, sesion, datos, movimientos_en_servidor === true);
+});

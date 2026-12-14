@@ -60,6 +60,21 @@ describe('demo: venta en espera', () => {
     expect(stock).toBe(5);
   });
 
+  it('guarda las etiquetas al volver a poner la misma venta en espera', async () => {
+    const s = await admin();
+    const prod = await conStock(s);
+    const [unidad] = await s.listarUnidades({ productoId: prod.id, estado: 'DISPONIBLE' });
+    const items = [{ producto_id: prod.id, cantidad: 1, unidades: [unidad.codigo] }];
+    const espera = await s.ponerEnEspera({ items });
+    await expect(s.ponerEnEspera({ items })).rejects.toThrow(/ya está en otra venta/);
+    const actualizada = await s.ponerEnEspera({ esperaId: espera.id, items, promotor_nombre: 'Cliente de prueba' });
+    expect(actualizada.id).toBe(espera.id);
+    expect(await s.listarEspera()).toEqual([expect.objectContaining({
+      id: espera.id,
+      items: [expect.objectContaining({ unidades: [unidad.codigo] })],
+    })]);
+  });
+
   it('reserva el stock: no se puede dejar en espera más de lo que queda sin reservar', async () => {
     const s = await admin();
     const prod = await conStock(s, 3);

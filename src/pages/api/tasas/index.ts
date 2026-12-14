@@ -8,5 +8,5 @@ export const prerender = false;
 export const GET = conSesion(async ({ env, sesion }) => ({ tasa: await obtenerUltimaTasa(env, sesion) }));
 
 export const POST = conSesion(async ({ env, sesion, request }) =>
-  registrarTasa(env, sesion, await leerJson(request, z.object({ fecha: z.string(), tasa: z.number(), registrado_nombre: z.string().nullable().optional() })))
+  registrarTasa(env, sesion, await leerJson(request, z.object({ fecha: z.string(), tasa: z.number(), registrado_nombre: z.string().nullable().optional(), corregir_oficial: z.boolean().optional() })))
 );

@@ -1,8 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { crearEntornoDePrueba, crearUsuarioDePrueba, IDS_LOCALES, peticionComo, reiniciarBase, sembrarLocales, type UsuarioDePrueba } from './ayudas';
 import { cargarSesion, type Sesion } from '../../src/server/authz';
 import { ErrorApi } from '../../src/server/errores';
 import { crearProducto } from '../../src/server/servicios/catalogo';
+import { cargarNominaSemanal } from '../../src/server/servicios/nominaSemanal';
+import { fechaEuroSemana, horaCaracas, semanaNomina } from '../../src/utils/nominaSemanal';
 import { actualizarPromotor, crearPromotor } from '../../src/server/servicios/promotores';
 import {
   actualizarEmpleado, asegurarEmpleadoPromotor, catalogoReventa, crearEmpleado, eliminarPagoPendiente, generarPagosPendientes, guardarPagoIndependiente,
@@ -52,6 +54,35 @@ const linea = (nombre: string, cantidad: number, lista: number, vendido: number)
 const rutaComp = (local: string = accesorios) => `comprobantes-nomina/${local}/emp-1730000000000.jpg`;
 
 describe('acceso a la nómina', () => {
+  it('muestra el euro vigente como referencia cuando la tasa del lunes para pagar todavía no está publicada', async () => {
+    const hoy = horaCaracas();
+    const { inicio } = semanaNomina(hoy);
+    const lunes = fechaEuroSemana(inicio);
+    let fechaPublicada = hoy;
+    vi.stubGlobal('fetch', async (url: string) => url === 'https://bcv.today/api/v1/rate.json'
+      ? Response.json({ EUR: 1032.12345678, effective_date: fechaPublicada }) : new Response(null, { status: 404 }));
+    try {
+      const previa = await cargarNominaSemanal(env, sA, inicio);
+      expect(previa).toMatchObject({ fechaValor: lunes, tasa: null, tasaReferencia: { fecha_valor: hoy, tasa: 1032.12345678 } });
+      expect(await env.DB.prepare('SELECT tasa FROM nomina_tasas_eur WHERE fecha_valor = ?').bind(lunes).first()).toBeNull();
+      fechaPublicada = lunes;
+      expect(await cargarNominaSemanal(env, sA, inicio)).toMatchObject({ tasa: { fecha_valor: lunes, tasa: 1032.12345678 }, tasaReferencia: null });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('muestra el pago del sistema cada sábado desde el inicio y protege los datos bancarios', async () => {
+    const configurado = { ...env, NOMINA_PAGO_SISTEMA: JSON.stringify({ titular: 'Titular de prueba', cuenta: '01020000000000000001', cedula: 'V12345678', telefono: '04240000000' }) };
+    await env.DB.prepare("INSERT INTO nomina_tasas_eur (fecha_valor, tasa, fuente) VALUES ('2026-11-30', 500, 'BCV Today'), ('2026-12-07', 500, 'BCV Today'), ('2026-12-14', 500, 'BCV Today')").run();
+    expect((await cargarNominaSemanal(configurado, sA, '2026-11-29')).pagoSistema).toBeUndefined();
+    expect((await cargarNominaSemanal(configurado, sA, '2026-12-06')).pagoSistema).toMatchObject({
+      fecha: '2026-12-12', montoUsdt: 25, titular: 'Titular de prueba', cuenta: '01020000000000000001', cedula: 'V12345678', telefono: '04240000000',
+    });
+    expect((await cargarNominaSemanal(configurado, sC, '2026-12-13')).pagoSistema?.fecha).toBe('2026-12-19');
+    await rechazo(cargarNominaSemanal(configurado, sV, '2026-12-06'), 403);
+  });
+
   it.each([['encargado'], ['vendedor'], ['tecnico']] as const)('el %s no puede nada (403)', async (quien) => {
     const s = { encargado: sE, vendedor: sV, tecnico: sT }[quien];
     await rechazo(listarEmpleados(env, s), 403);

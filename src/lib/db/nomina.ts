@@ -100,3 +100,15 @@ export async function urlComprobante(ruta: string): Promise<string> {
 export async function eliminarNomina(id: string): Promise<void> {
   await api.delete(`/api/nomina/nominas/${encodeURIComponent(id)}`);
 }
+
+export async function cargarSemanal(inicio: string) {
+  return api.get<import('../../types/nominaSemanal').NominaSemanal>('/api/nomina/semanal', { inicio });
+}
+
+export async function guardarSemanal(datos: import('../../types/nominaSemanal').DatosPagoSemanal) {
+  return api.post<import('../../types/nominaSemanal').PagoSemanal>('/api/nomina/semanal', datos);
+}
+
+export async function confirmarTasaEuro(fechaValor: string, tasa: number, inicio: string) {
+  return api.post<import('../../types/nominaSemanal').TasaEuroNomina>('/api/nomina/semanal/tasa', { fechaValor, tasa, inicio });
+}

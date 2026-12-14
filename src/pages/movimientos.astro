@@ -3,7 +3,7 @@ import DashboardLayout from '../layouts/DashboardLayout.astro';
 import PestanasHistorial from '../components/layout/PestanasHistorial.astro';
 ---
 
-<DashboardLayout titulo="Movimientos" subtitulo="Historial completo de entradas (reabastecimiento) y salidas (ventas)" roles={["administrador", "gerente", "supervisor", "encargado"]}>
+<DashboardLayout titulo="Movimientos" subtitulo="Historial completo de entradas (reabastecimiento) y salidas (ventas)" roles={["administrador", "gerente", "supervisor", "utility", "encargado"]}>
   <PestanasHistorial activa="movimientos" />
   <div class="rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
     <div class="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
@@ -11,7 +11,7 @@ import PestanasHistorial from '../components/layout/PestanasHistorial.astro';
         <h2 class="text-sm font-semibold text-slate-900 dark:text-white">Historial de movimientos</h2>
         <p id="mv-contador" class="mt-0.5 text-xs text-slate-500 dark:text-slate-400"></p>
       </div>
-      <div class="flex gap-2">
+      <div class="flex flex-wrap gap-2">
         <button data-filtro="" class="mv-filtro rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition dark:border-slate-700 dark:text-slate-300" aria-pressed="true">
           Todos
         </button>
@@ -24,6 +24,23 @@ import PestanasHistorial from '../components/layout/PestanasHistorial.astro';
         <button data-filtro="TRASLADOS" class="mv-filtro rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition dark:border-slate-700 dark:text-slate-300" aria-pressed="false">
           Traslados y bajas
         </button>
+      </div>
+    </div>
+
+    <div class="border-b border-slate-200 px-5 py-3 dark:border-slate-800">
+      <div class="relative sm:max-w-md">
+        <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400">
+          <circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" stroke-linecap="round" />
+        </svg>
+        <input
+          id="mv-buscador"
+          type="search"
+          maxlength="120"
+          autocomplete="off"
+          placeholder="Buscar producto"
+          aria-label="Buscar movimientos por nombre, referencia o código del producto"
+          class="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+        />
       </div>
     </div>
 
@@ -48,36 +65,37 @@ import PestanasHistorial from '../components/layout/PestanasHistorial.astro';
     <p id="mv-sin-resultados" class="hidden px-5 py-6 text-sm text-slate-500 dark:text-slate-400">
       No hay movimientos registrados para este filtro.
     </p>
+    <p id="mv-error" role="alert" class="hidden px-5 py-6 text-sm text-red-700 dark:text-red-400">No se pudo cargar el historial. Inténtalo de nuevo.</p>
+    <button id="mv-mas" type="button" class="m-5 hidden rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50 disabled:opacity-50 dark:border-slate-700 dark:text-brand-300 dark:hover:bg-slate-800">Ver más movimientos</button>
   </div>
 </DashboardLayout>
 
 <script>
   import * as inventoryService from '../lib/inventoryService';
-  import type { MovimientoConProducto } from '../lib/db/movimientos';
   import { animarLista } from '../utils/animaciones';
-  import { claseTipoMovimiento, etiquetaTipoMovimiento, filtroDeTipo, signoMovimiento } from '../utils/movimientos';
-import { alCambiarDatos } from '../lib/realtime';
+  import { claseTipoMovimiento, etiquetaTipoMovimiento, signoMovimiento, type GrupoMovimiento } from '../utils/movimientos';
+  import { escaparHtml } from '../utils/productosUI';
+  import { alCambiarDatos } from '../lib/realtime';
 
-  let movimientos: MovimientoConProducto[] = [];
-  let filtroActual = '';
+  const TAMANO_PAGINA = 100;
+  let movimientos: Awaited<ReturnType<typeof inventoryService.listarMovimientos>> = [];
+  let filtroActual: GrupoMovimiento | undefined;
   let verLocal = false;
+  let peticion = 0;
+  let demoraBusqueda: number | undefined;
 
   const filas = document.getElementById('mv-filas') as HTMLTableSectionElement;
   const cargando = document.getElementById('mv-cargando') as HTMLParagraphElement;
   const sinResultados = document.getElementById('mv-sin-resultados') as HTMLParagraphElement;
+  const error = document.getElementById('mv-error') as HTMLParagraphElement;
   const contador = document.getElementById('mv-contador') as HTMLParagraphElement;
+  const buscador = document.getElementById('mv-buscador') as HTMLInputElement;
+  const mas = document.getElementById('mv-mas') as HTMLButtonElement;
   const botonesFiltro = Array.from(document.querySelectorAll<HTMLButtonElement>('.mv-filtro'));
-
-
-  function escaparHtml(texto: string): string {
-    const div = document.createElement('div');
-    div.textContent = texto;
-    return div.innerHTML;
-  }
 
   function actualizarBotonesFiltro() {
     for (const boton of botonesFiltro) {
-      const activo = boton.dataset.filtro === filtroActual;
+      const activo = boton.dataset.filtro === (filtroActual ?? '');
       boton.setAttribute('aria-pressed', String(activo));
       boton.classList.toggle('bg-brand-600', activo);
       boton.classList.toggle('text-white', activo);
@@ -88,12 +106,12 @@ import { alCambiarDatos } from '../lib/realtime';
   }
 
   function render(animar = true) {
-    const lista = filtroActual ? movimientos.filter((m) => filtroDeTipo(m.tipo) === filtroActual) : movimientos;
-    sinResultados.classList.toggle('hidden', lista.length > 0);
-    contador.textContent = `${lista.length} movimiento${lista.length === 1 ? '' : 's'}`;
+    sinResultados.classList.toggle('hidden', movimientos.length > 0);
+    sinResultados.textContent = buscador.value.trim() ? 'No hay movimientos para ese producto con los filtros actuales.' : 'No hay movimientos registrados para este filtro.';
+    contador.textContent = `${movimientos.length} movimiento${movimientos.length === 1 ? '' : 's'}`;
 
     if (animar) animarLista(filas);
-    filas.innerHTML = lista
+    filas.innerHTML = movimientos
       .map((mov) => {
         const fecha = new Date(mov.fecha);
         return `
@@ -117,24 +135,65 @@ import { alCambiarDatos } from '../lib/realtime';
 
   for (const boton of botonesFiltro) {
     boton.addEventListener('click', () => {
-      filtroActual = boton.dataset.filtro ?? '';
+      const tipo = boton.dataset.filtro;
+      filtroActual = tipo === 'ENTRADA' || tipo === 'SALIDA' || tipo === 'TRASLADOS' ? tipo : undefined;
       actualizarBotonesFiltro();
-      render();
+      clearTimeout(demoraBusqueda);
+      void cargarMovimientos();
     });
   }
 
   actualizarBotonesFiltro();
 
-  async function cargarMovimientos(primera: boolean) {
-    const [lista, contexto] = await Promise.all([inventoryService.listarMovimientos(500), inventoryService.obtenerContextoLocal()]);
-    movimientos = lista;
-    verLocal = contexto?.alcance === 'todos';
-    document.getElementById('mv-th-local')!.classList.toggle('hidden', !verLocal);
-    cargando.classList.add('hidden');
-    render(primera);
+  function prepararBusqueda() {
+    movimientos = [];
+    filas.replaceChildren();
+    contador.textContent = '';
+    sinResultados.classList.add('hidden');
+    mas.classList.add('hidden');
+    cargando.classList.remove('hidden');
   }
 
-  cargarMovimientos(true);
+  async function cargarMovimientos(anexar = false, silencioso = false) {
+    // El límite de la API es 2000 por llamada. Conserva las páginas ya abiertas al recorrer un historial más largo.
+    if (silencioso && movimientos.length >= 2000) return;
+    const vigente = ++peticion;
+    const offset = anexar ? movimientos.length : 0;
+    if (!anexar && !silencioso) prepararBusqueda();
+    mas.disabled = true;
+    error.classList.add('hidden');
+    const limite = silencioso ? Math.max(TAMANO_PAGINA, movimientos.length) : TAMANO_PAGINA;
+    try {
+      const [lista, contexto] = await Promise.all([
+        inventoryService.listarMovimientos(limite + 1, { buscar: buscador.value.trim(), tipo: filtroActual, offset }),
+        inventoryService.obtenerContextoLocal(),
+      ]);
+      if (vigente !== peticion) return;
+      const pagina = lista.slice(0, limite);
+      movimientos = anexar ? [...movimientos, ...pagina] : pagina;
+      verLocal = contexto?.alcance === 'todos';
+      document.getElementById('mv-th-local')!.classList.toggle('hidden', !verLocal);
+      mas.classList.toggle('hidden', lista.length <= limite);
+      render(!silencioso && !anexar);
+    } catch {
+      if (vigente === peticion) error.classList.remove('hidden');
+    } finally {
+      if (vigente === peticion) {
+        cargando.classList.add('hidden');
+        mas.disabled = false;
+      }
+    }
+  }
+
+  buscador.addEventListener('input', () => {
+    peticion++;
+    clearTimeout(demoraBusqueda);
+    error.classList.add('hidden');
+    prepararBusqueda();
+    demoraBusqueda = window.setTimeout(() => void cargarMovimientos(), 200);
+  });
+  mas.addEventListener('click', () => void cargarMovimientos(true));
+  void cargarMovimientos();
   // Otro dispositivo registró una venta o un ingreso: el historial se actualiza solo
-  alCambiarDatos(['movimientos_inventario'], () => cargarMovimientos(false));
+  alCambiarDatos(['movimientos_inventario', 'productos'], () => cargarMovimientos(false, true));
 </script>

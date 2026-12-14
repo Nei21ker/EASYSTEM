@@ -52,6 +52,149 @@ body {
   background-image: linear-gradient(135deg, var(--color-brand-700), var(--color-brand-500) 55%, var(--color-accent-400));
 }
 
+/* Las paletas de local sustituyen los tonos de marca en toda la interfaz. */
+html[data-color-local="rojo"] {
+  --local-50: #fef2f2;
+  --local-100: #fee2e2;
+  --local-200: #fecaca;
+  --local-300: #fca5a5;
+  --local-400: #f87171;
+  --local-500: #dc2626;
+  --local-600: #c81e1e;
+  --local-700: #b91c1c;
+  --local-800: #991b1b;
+  --local-900: #7f1d1d;
+  --local-950: #450a0a;
+}
+
+html[data-color-local="verde"] {
+  --local-50: #f0fdf4;
+  --local-100: #dcfce7;
+  --local-200: #bbf7d0;
+  --local-300: #86efac;
+  --local-400: #4ade80;
+  --local-500: #15803d;
+  --local-600: #15713a;
+  --local-700: #166534;
+  --local-800: #14532d;
+  --local-900: #134126;
+  --local-950: #052e16;
+}
+
+html[data-color-local="marron"] {
+  --local-50: #fefce8;
+  --local-100: #fef9c3;
+  --local-200: #fef08a;
+  --local-300: #fde047;
+  --local-400: #facc15;
+  --local-500: #a16207;
+  --local-600: #975b08;
+  --local-700: #854d0e;
+  --local-800: #713f12;
+  --local-900: #62360f;
+  --local-950: #422006;
+}
+
+html[data-color-local="amarillo"] {
+  --local-50: #fefce8;
+  --local-100: #fef9c3;
+  --local-200: #fef08a;
+  --local-300: #fde047;
+  --local-400: #facc15;
+  --local-500: #ca9b00;
+  --local-600: #886700;
+  --local-700: #735800;
+  --local-800: #594400;
+  --local-900: #403000;
+  --local-950: #241a00;
+}
+
+html[data-color-local="morado"] {
+  --local-50: #faf5ff;
+  --local-100: #f3e8ff;
+  --local-200: #e9d5ff;
+  --local-300: #d8b4fe;
+  --local-400: #c084fc;
+  --local-500: #9333ea;
+  --local-600: #8627d8;
+  --local-700: #7e22ce;
+  --local-800: #6b21a8;
+  --local-900: #581c87;
+  --local-950: #3b0764;
+}
+
+html[data-color-local="gris"] {
+  --local-50: #f8fafc;
+  --local-100: #f1f5f9;
+  --local-200: #e2e8f0;
+  --local-300: #cbd5e1;
+  --local-400: #94a3b8;
+  --local-500: #64748b;
+  --local-600: #526178;
+  --local-700: #475569;
+  --local-800: #334155;
+  --local-900: #1e293b;
+  --local-950: #0f172a;
+}
+
+html[data-color-local="turquesa"] {
+  --local-50: #f0fdfa;
+  --local-100: #ccfbf1;
+  --local-200: #99f6e4;
+  --local-300: #5eead4;
+  --local-400: #2dd4bf;
+  --local-500: #0d8278;
+  --local-600: #0c7a71;
+  --local-700: #0f766e;
+  --local-800: #115e59;
+  --local-900: #134e4a;
+  --local-950: #042f2e;
+}
+
+html[data-color-local] {
+  --color-brand-50: var(--local-50);
+  --color-brand-100: var(--local-100);
+  --color-brand-200: var(--local-200);
+  --color-brand-300: var(--local-300);
+  --color-brand-400: var(--local-400);
+  --color-brand-500: var(--local-500);
+  --color-brand-600: var(--local-600);
+  --color-brand-700: var(--local-700);
+  --color-brand-800: var(--local-800);
+  --color-brand-900: var(--local-900);
+  --color-brand-950: var(--local-950);
+  --color-accent-50: var(--local-50);
+  --color-accent-100: var(--local-100);
+  --color-accent-200: var(--local-200);
+  --color-accent-300: var(--local-300);
+  --color-accent-400: var(--local-400);
+  --color-accent-500: var(--local-500);
+  --color-accent-600: var(--local-600);
+  --color-accent-700: var(--local-700);
+}
+
+html[data-color-local] .bg-marca {
+  background-image: linear-gradient(135deg, var(--local-800), var(--local-600));
+}
+/* Los fondos amarillos luminosos requieren texto oscuro. */
+html[data-color-local="amarillo"] :is(#ls-raiz, .bg-marca, :is(.bg-brand-600, .bg-brand-700).text-white:not(:disabled), [aria-pressed="true"][class~="aria-pressed:bg-brand-600"]) {
+  background-color: #facc15;
+  color: #211b03;
+}
+
+html[data-color-local="amarillo"] .bg-marca {
+  background-image: linear-gradient(135deg, #fde047, #eab308);
+}
+
+html[data-color-local="amarillo"] #ls-boton:not(:disabled):hover {
+  background-color: #eab308;
+}
+
+html[data-color-local="amarillo"] :is(#ls-etiqueta, #ls-cambiar) {
+  color: #433500;
+}
+
+
 .texto-marca {
   background-image: linear-gradient(90deg, var(--color-brand-700), var(--color-accent-500));
   -webkit-background-clip: text;

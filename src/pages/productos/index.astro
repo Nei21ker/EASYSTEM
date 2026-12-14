@@ -1,5 +1,6 @@
 ---
 import DashboardLayout from '../../layouts/DashboardLayout.astro';
+import EtiquetasProducto from '../../components/productos/EtiquetasProducto.astro';
 import CamaraEscaner from '../../components/CamaraEscaner.astro';
 import FormularioProducto from '../../components/productos/FormularioProducto.astro';
 import ImportadorCsv from '../../components/productos/ImportadorCsv.astro';
@@ -27,13 +28,13 @@ const claseSelect =
             type="search"
             autocomplete="off"
             placeholder="Buscar producto"
-            aria-label="Buscar producto por nombre, código, referencia o categoría"
+            aria-label="Buscar producto por nombre, código o referencia"
             class="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-9 pr-10 text-base text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
           />
           <button
             type="button"
             data-abrir-escaner
-            aria-label="Escanear código de barras con la cámara"
+            aria-label="Escanear etiqueta QR o código de barras con la cámara"
             title="Escanear con la cámara"
             class="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-brand-600 dark:hover:bg-slate-700 dark:hover:text-brand-400"
           >
@@ -183,8 +184,19 @@ const claseSelect =
     <form id="pr-precios-form" class="space-y-4 p-5" novalidate>
       <div>
         <h2 class="text-base font-semibold">Cambiar precios en lote</h2>
-        <p id="pr-precios-alcance" class="mt-1 text-sm text-slate-600 dark:text-slate-300"></p>
+        <p id="pr-precios-alcance" role="status" class="mt-1 text-sm text-slate-600 dark:text-slate-300"></p>
       </div>
+
+      <div id="pr-precios-grupo" class="hidden">
+        <label for="pr-precios-actual" class="block text-xs font-medium text-slate-600 dark:text-slate-400">Precio fijo actual</label>
+        <select id="pr-precios-actual" class:list={[claseSelect, 'mt-1 w-full']}></select>
+        <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Se aplica al grupo completo de este local. El catálogo comparte precios entre locales.</p>
+      </div>
+
+      <section id="pr-precios-catalogo" class="hidden overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700" aria-labelledby="pr-precios-catalogo-titulo">
+        <h3 id="pr-precios-catalogo-titulo" class="border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">Productos que cambiarán de precio</h3>
+        <ul id="pr-precios-productos" tabindex="0" aria-labelledby="pr-precios-catalogo-titulo" class="max-h-[min(28dvh,13rem)] divide-y divide-slate-100 overflow-y-auto overscroll-contain focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-brand-500 dark:divide-slate-800"></ul>
+      </section>
 
       <fieldset id="pr-precios-opciones" class="hidden space-y-1 rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700">
         <label class="flex items-center gap-2"><input type="radio" name="pr-precios-alcance" value="seleccion" checked /> <span id="pr-precios-txt-seleccion"></span></label>
@@ -194,7 +206,7 @@ const claseSelect =
       <div>
         <div class="flex items-center justify-between gap-2">
           <label for="pr-precios-valor" id="pr-precios-etiqueta" class="block text-xs font-medium text-slate-600 dark:text-slate-400">Nuevo precio de venta (Bs, fijo)</label>
-          <div role="group" aria-label="Moneda del precio" class="inline-flex shrink-0 overflow-hidden rounded-md border border-slate-200 text-xs font-semibold dark:border-slate-700">
+          <div id="pr-precios-moneda" role="group" aria-label="Moneda del precio" class="inline-flex shrink-0 overflow-hidden rounded-md border border-slate-200 text-xs font-semibold dark:border-slate-700">
             <button type="button" id="pr-precios-usd" aria-pressed="false" class="px-2.5 py-1">$</button>
             <button type="button" id="pr-precios-bs" aria-pressed="true" class="border-l border-slate-200 px-2.5 py-1 dark:border-slate-700">Bs</button>
           </div>
@@ -215,13 +227,54 @@ const claseSelect =
       </div>
     </form>
   </dialog>
+  <dialog id="pr-retiro-dialogo" aria-labelledby="pr-retiro-titulo" class="dialogo-sobre-teclado m-auto max-h-[90dvh] w-[min(94vw,30rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+    <form id="pr-retiro-form" class="space-y-4 p-4 sm:p-5">
+      <h2 id="pr-retiro-titulo" class="font-semibold">Eliminar del local</h2>
+      <p id="pr-retiro-resumen" class="rounded-lg bg-red-50 p-3 text-sm text-red-800 dark:bg-red-500/10 dark:text-red-200"></p>
+      <div class="oculto-con-teclado space-y-2 text-sm">
+        <ul id="pr-retiro-productos" class="max-h-40 space-y-1 overflow-auto rounded-lg border border-slate-200 p-3 dark:border-slate-700"></ul>
+        <p class="text-slate-600 dark:text-slate-300">Se registra una baja por ingreso en el local equivocado. Se conserva el historial y el stock de los otros locales.</p>
+      </div>
+      <div>
+        <label for="pr-retiro-confirmar" class="text-sm">Escribe <strong>ELIMINAR</strong> para confirmar</label>
+        <input id="pr-retiro-confirmar" type="text" autocomplete="off" autocapitalize="characters" class="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-base dark:border-slate-700" />
+      </div>
+      <div class="flex justify-end gap-2">
+        <button id="pr-retiro-cancelar" type="button" class={claseBotonSecundario}>Cancelar</button>
+        <button id="pr-retiro-ejecutar" type="submit" disabled class="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-40">Eliminar</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="pr-restar-dialogo" aria-labelledby="pr-restar-titulo" class="dialogo-sobre-teclado m-auto max-h-[90dvh] w-[min(94vw,28rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+    <form id="pr-restar-form" class="space-y-4 p-4 sm:p-5">
+      <div>
+        <h2 id="pr-restar-titulo" class="font-semibold">Restar stock</h2>
+        <p id="pr-restar-producto" class="mt-1 text-sm text-slate-600 dark:text-slate-300"></p>
+      </div>
+      <div>
+        <label for="pr-restar-cantidad" class="text-sm font-medium">Unidades a restar</label>
+        <input id="pr-restar-cantidad" type="number" inputmode="numeric" min="1" step="1" required class="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-base dark:border-slate-700" />
+        <p id="pr-restar-stock" aria-live="polite" class="mt-1 text-sm text-slate-600 dark:text-slate-300"></p>
+      </div>
+      <div>
+        <label for="pr-restar-nota" class="text-sm font-medium">Motivo (opcional)</label>
+        <input id="pr-restar-nota" maxlength="300" type="text" placeholder="Ej. Ingreso por error" class="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-base dark:border-slate-700" />
+      </div>
+      <p id="pr-restar-error" role="alert" class="hidden text-sm text-red-700 dark:text-red-300"></p>
+      <div class="flex justify-end gap-2">
+        <button id="pr-restar-cancelar" type="button" class={claseBotonSecundario}>Cancelar</button>
+        <button id="pr-restar-confirmar" type="submit" disabled class="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-40">Restar unidades</button>
+      </div>
+    </form>
+  </dialog>
+  <EtiquetasProducto />
 </DashboardLayout>
 
 <script>
   import * as inventoryService from '../../lib/inventoryService';
   import { esGerencia, esGlobal } from '../../lib/auth';
   import { formatearBolivares, formatearMoneda, htmlPrecioDual } from '../../utils/format';
-  import { errorPrecioBs, leerPrecioEscrito, PRECIO_BS_MAXIMO, tienePrecioEnBs, usdDesdeBs, type MonedaPrecio } from '../../utils/precioBs';
+  import { contarPreciosFijosBs, errorPrecioBs, leerPrecioEscrito, PRECIO_BS_MAXIMO, tienePrecioEnBs, usdDesdeBs, type GrupoPrecioFijoBs, type MonedaPrecio } from '../../utils/precioBs';
   import { tasaActual } from '../../stores/tasa';
   import { descargarCSV } from '../../utils/csv';
   import { animarLista } from '../../utils/animaciones';
@@ -229,11 +282,14 @@ const claseSelect =
   import { htmlMiniatura } from '../../utils/imagenes';
   import { codigoVisible } from '../../utils/codigos';
   import { esPorCantidad } from '../../utils/controlPorCantidad';
+  import { LIMITE_RETIRO_LOCAL } from '../../utils/retiroLocal';
   import {
+    buscarProductoEscaneado,
     compararNatural as natural,
     escaparHtml as escapar,
     htmlPildoraStock as pildoraStock,
     normalizarTexto as normalizar,
+    textoBusquedaProducto,
   } from '../../utils/productosUI';
   import type { ProductoConRelaciones } from '../../types/database.types';
   import { LOCAL_ACCESORIOS_ID } from '../../lib/constantes-locales';
@@ -262,16 +318,21 @@ const claseSelect =
   let productos: ProductoConRelaciones[] = [];
   let carga: 'pendiente' | 'lista' | 'error' = 'pendiente';
   let vistaDeLocal = false;
+  let localSeleccionado: { id: string; nombre: string } | null = null;
+  let localVidriosId: string | null = null;
   let esAdministrador = false;
   let puedeEntradas = false;
   let mostrarIngreso = false;
   let nombresLocales = new Map<string, string>();
   let categoriaActiva = '';
   let pagina = 1;
+  let productoEscaneadoId: string | null = null;
+  let intentoEscaneo = 0;
   /** Modo "Seleccionar": casillas en cada fila para eliminar productos ingresados por error */
   let modoSeleccion = false;
+  let procesandoEliminacion = false;
   const seleccion = new Set<string>();
-  /** id -> texto normalizado (nombre + código + referencia + categoría) para buscar rápido */
+  /** id -> texto normalizado (nombre + código + referencia) para buscar rápido */
   const indice = new Map<string, string>();
 
   // --- Filtrado, orden y paginación -----------------------------------------------
@@ -281,6 +342,7 @@ const claseSelect =
     let lista = productos.filter((p) => {
       if (categoriaActiva && p.categoria !== categoriaActiva) return false;
       if (soloStockActivo && p.stock_actual <= 0) return false;
+      if (productoEscaneadoId !== null) return p.id === productoEscaneadoId;
       if (tokens.length === 0) return true;
       const texto = indice.get(p.id) ?? '';
       return tokens.every((t) => texto.includes(t)); // todas las palabras deben aparecer
@@ -356,9 +418,10 @@ const claseSelect =
         ${
           puedeEntradas
             ? `<td class="px-4 py-3 max-md:order-last">
-                <div class="acciones flex justify-end gap-1.5">
+                <div class="acciones flex flex-wrap justify-end gap-1.5">
                   <a href="/ingreso?producto=${p.id}" class="whitespace-nowrap rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:border-slate-700 dark:text-brand-300 dark:hover:bg-slate-800">+ Stock</a>
-                  <a href="/ingreso?reimprimir=${p.id}" title="Volver a imprimir la etiqueta de una unidad de este producto" class="whitespace-nowrap rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">Etiquetas</a>
+                  ${esAdministrador && localSeleccionado && esPorCantidad(p) && p.stock_actual > 0 ? `<button type="button" data-restar-stock="${escapar(p.id)}" class="whitespace-nowrap rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950">− Stock</button>` : ''}
+                  ${esAdministrador ? `<button type="button" data-etiquetas-producto="${escapar(p.id)}" class="whitespace-nowrap rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">Etiquetas</button>` : `<a href="/ingreso?reimprimir=${p.id}" title="Volver a imprimir la etiqueta de una unidad de este producto" class="whitespace-nowrap rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">Etiquetas</a>`}
                   ${puedeEntradas ? `<button type="button" data-editar="${p.id}" class="whitespace-nowrap rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">Editar</button>` : ''}
                 </div>
               </td>`
@@ -372,9 +435,16 @@ const claseSelect =
     barra.classList.toggle('hidden', !modoSeleccion);
     barra.classList.toggle('flex', modoSeleccion);
     if (!modoSeleccion) return;
-    $('pr-seleccionados').textContent = seleccion.size === 0 ? 'Marca los productos que quieres eliminar' : `${seleccion.size} seleccionado${seleccion.size === 1 ? '' : 's'}`;
-    $('pr-sel-filtrados').textContent = `Marcar los ${lista.length} de la lista`;
-    ($('pr-eliminar') as HTMLButtonElement).disabled = seleccion.size === 0;
+    $('pr-seleccionados').textContent = seleccion.size === 0
+      ? localSeleccionado ? 'Marca los productos que quieres eliminar de este local' : 'Marca los productos que quieres eliminar'
+      : `${seleccion.size} seleccionado${seleccion.size === 1 ? '' : 's'}`;
+    const marcar = $<HTMLButtonElement>('pr-sel-filtrados');
+    const limite = localSeleccionado ? LIMITE_RETIRO_LOCAL : 100;
+    marcar.textContent = lista.length > limite ? `Marcar los primeros ${limite}` : `Marcar los ${lista.length} de la lista`;
+    marcar.disabled = lista.length === 0;
+    const boton = $<HTMLButtonElement>('pr-eliminar');
+    boton.textContent = localSeleccionado ? 'Eliminar del local' : 'Eliminar seleccionados';
+    boton.disabled = procesandoEliminacion || seleccion.size === 0;
   }
 
   function mostrarMensaje(texto: string, ok: boolean) {
@@ -430,17 +500,19 @@ const claseSelect =
   function reconstruirIndice() {
     indice.clear();
     for (const p of productos) {
-      indice.set(
-        p.id,
-        normalizar(
-          [p.nombre, p.referencia ?? '', p.codigo_barras, p.categoria].join(' ')
-        )
-      );
+      indice.set(p.id, textoBusquedaProducto(p));
     }
   }
 
   // --- Eventos ---------------------------------------------------------------------
+  function limpiarEscaneo() {
+    intentoEscaneo += 1;
+    productoEscaneadoId = null;
+    $('pr-mensaje').classList.add('hidden');
+  }
+
   buscador.addEventListener('input', () => {
+    limpiarEscaneo();
     pagina = 1;
     pintar(); // sin animación: se reescribe en cada tecla
   });
@@ -494,6 +566,7 @@ const claseSelect =
     if (e.target instanceof Element && e.target.closest('button')) panelAcciones.open = false;
   });
   $('pr-limpiar').addEventListener('click', () => {
+    limpiarEscaneo();
     buscador.value = '';
     soloStockActivo = false;
     categoriaActiva = '';
@@ -506,11 +579,41 @@ const claseSelect =
   // La tasa cambió (se registró la del día o se corrigió): recalcula los Bs.
   tasaActual.listen(() => pintar());
 
-  // Escaneo con cámara (ver src/components/CamaraEscaner.astro): autocompleta el buscador.
+  async function mostrarProductoEscaneado(lectura: string) {
+    const codigo = lectura.trim();
+    if (!codigo) return;
+    const intento = ++intentoEscaneo;
+    $('pr-mensaje').classList.add('hidden');
+    if (productoEscaneadoId !== null) {
+      productoEscaneadoId = null;
+      buscador.value = '';
+      pintar();
+    }
+    try {
+      await cargaInicial;
+      if (intento !== intentoEscaneo) return;
+      if (carga !== 'lista') throw new Error('El catálogo de productos no está disponible.');
+      const producto = await buscarProductoEscaneado(codigo, () => productos, inventoryService.obtenerUnidadPorCodigo);
+      if (intento !== intentoEscaneo) return;
+      if (!producto) {
+        mostrarMensaje(`No se encontró un producto con el código «${codigo}» en esta vista.`, false);
+        return;
+      }
+
+      productoEscaneadoId = producto.id;
+      buscador.value = codigoVisible(producto);
+      categoriaActiva = '';
+      soloStockActivo = false;
+      pagina = 1;
+      pintarAnimado();
+      filas.rows.item(0)?.scrollIntoView({ block: 'nearest' });
+    } catch {
+      if (intento === intentoEscaneo) mostrarMensaje('No se pudo consultar el código. Revisa la conexión e inténtalo de nuevo.', false);
+    }
+  }
+
   window.addEventListener('easystem:codigo-escaneado', ((e: CustomEvent<{ codigo: string }>) => {
-    buscador.value = e.detail.codigo;
-    pagina = 1;
-    pintar();
+    void mostrarProductoEscaneado(e.detail.codigo);
   }) as EventListener);
 
   // Herramientas de administrador (formularios en src/components/productos/, que
@@ -531,7 +634,7 @@ const claseSelect =
     pintar();
   });
   $('pr-sel-filtrados').addEventListener('click', () => {
-    for (const p of filtrar()) seleccion.add(p.id);
+    for (const p of filtrar().slice(0, localSeleccionado ? LIMITE_RETIRO_LOCAL : 100)) seleccion.add(p.id);
     pintar();
   });
   filas.addEventListener('change', (e) => {
@@ -545,13 +648,42 @@ const claseSelect =
   // --- Cambiar precios en lote (administrador y gerente) ---------------------------------
   const dlgPrecios = $<HTMLDialogElement>('pr-precios-dialogo');
   const campoPrecioLote = $<HTMLInputElement>('pr-precios-valor');
+  const selectPrecioActual = $<HTMLSelectElement>('pr-precios-actual');
+  const listaPrecios = $<HTMLUListElement>('pr-precios-productos');
   const errorPrecioLote = $('pr-precios-error');
   const botonAplicarPrecios = $<HTMLButtonElement>('pr-precios-aplicar');
   let monedaLote: MonedaPrecio = 'BS';
   let aplicandoPrecios = false;
+  let productosDelGrupo: ProductoConRelaciones[] = [];
 
-  /** A qué productos se aplica: los marcados (si hay) o todos los de la lista que se ve (categoría + búsqueda). */
-  function destinoPrecios(): { ids: string[]; texto: string } {
+  function pintarCatalogoPrecios() {
+    const precio = Number(selectPrecioActual.value);
+    productosDelGrupo = localVidriosId && selectPrecioActual.value
+      ? productos.filter((p) => tienePrecioEnBs(p) && p.precio_bs === precio).sort((a, b) => natural(a.nombre, b.nombre))
+      : [];
+    $('pr-precios-catalogo').classList.toggle('hidden', productosDelGrupo.length === 0);
+    listaPrecios.innerHTML = productosDelGrupo.map((p) => `
+      <li class="flex items-center gap-2.5 px-3 py-2">
+        ${htmlMiniatura(p.imagen_url, p.nombre, 'h-9 w-9')}
+        <div class="min-w-0">
+          <p class="break-words text-sm font-medium text-slate-900 dark:text-white">${escapar(p.nombre)}</p>
+          <p class="break-words text-xs text-slate-500 dark:text-slate-400">${escapar(codigoVisible(p))} · ${escapar(p.categoria)}</p>
+        </div>
+      </li>
+    `).join('');
+  }
+
+  function destinoPrecios(): { ids: string[]; texto: string; grupoBs?: GrupoPrecioFijoBs } {
+    if (localVidriosId) {
+      if (!selectPrecioActual.value) return { ids: [], texto: '' };
+      const precioActual = Number(selectPrecioActual.value);
+      const ids = productosDelGrupo.map((p) => p.id);
+      return {
+        ids,
+        texto: `${ids.length} producto${ids.length === 1 ? '' : 's'} con precio fijo de ${formatearBolivares(precioActual)}`,
+        grupoBs: { localId: localVidriosId, precioActual },
+      };
+    }
     const lista = filtrar();
     const elegirSeleccion = modoSeleccion && seleccion.size > 0 && (document.querySelector<HTMLInputElement>('input[name="pr-precios-alcance"]:checked')?.value ?? 'seleccion') === 'seleccion';
     if (elegirSeleccion) return { ids: [...seleccion], texto: `${seleccion.size} producto${seleccion.size === 1 ? '' : 's'} marcado${seleccion.size === 1 ? '' : 's'}` };
@@ -560,6 +692,9 @@ const claseSelect =
   }
 
   function pintarPreciosLote() {
+    $('pr-precios-grupo').classList.toggle('hidden', !localVidriosId);
+    $('pr-precios-moneda').classList.toggle('hidden', !!localVidriosId);
+    $('pr-precios-moneda').classList.toggle('inline-flex', !localVidriosId);
     for (const [id, activo] of [['pr-precios-usd', monedaLote === 'USD'], ['pr-precios-bs', monedaLote === 'BS']] as const) {
       const boton = $(id);
       boton.setAttribute('aria-pressed', String(activo));
@@ -569,13 +704,25 @@ const claseSelect =
     campoPrecioLote.placeholder = monedaLote === 'BS' ? '1100' : '0,00';
 
     const destino = destinoPrecios();
-    $('pr-precios-alcance').textContent = destino.ids.length === 0 ? 'No hay productos en la lista: ajusta la categoría o la búsqueda.' : `Se cambiará el precio de ${destino.texto}.`;
-    const hayMarcados = modoSeleccion && seleccion.size > 0;
-    $('pr-precios-opciones').classList.toggle('hidden', !hayMarcados);
-    $('pr-precios-txt-seleccion').textContent = `Solo los ${seleccion.size} marcados`;
-    $('pr-precios-txt-lista').textContent = `Todos los ${filtrar().length} de la lista`;
-
     const valor = leerPrecioEscrito(campoPrecioLote.value, monedaLote);
+    const precioBsValido = valor !== null && !errorPrecioBs(valor);
+    const alcance = $('pr-precios-alcance');
+    if (localVidriosId) {
+      campoPrecioLote.disabled = destino.ids.length === 0;
+      alcance.textContent = destino.ids.length === 0
+        ? selectPrecioActual.disabled ? 'Este local aún no tiene productos con precio fijo en bolívares.' : 'Elige el precio fijo actual.'
+        : precioBsValido
+          ? `Cambiar ${destino.ids.length} producto${destino.ids.length === 1 ? '' : 's'} de ${formatearBolivares(destino.grupoBs!.precioActual)} a ${formatearBolivares(valor)}.`
+          : `Seleccionados: ${destino.texto}.`;
+    } else {
+      alcance.textContent = destino.ids.length === 0 ? 'No hay productos en la lista: ajusta la categoría o la búsqueda.' : `Se cambiará el precio de ${destino.texto}.`;
+    }
+    botonAplicarPrecios.disabled = aplicandoPrecios || (!!localVidriosId && (destino.ids.length === 0 || !precioBsValido));
+    const hayMarcados = modoSeleccion && seleccion.size > 0;
+    $('pr-precios-opciones').classList.toggle('hidden', !!localVidriosId || !hayMarcados);
+    $('pr-precios-txt-seleccion').textContent = `Solo los ${seleccion.size} marcados`;
+    if (!localVidriosId && hayMarcados) $('pr-precios-txt-lista').textContent = `Todos los ${filtrar().length} de la lista`;
+
     const tasa = tasaActual.get();
     const vista = $('pr-precios-vista');
     if (valor === null || !(valor >= 0)) vista.textContent = '';
@@ -583,12 +730,30 @@ const claseSelect =
     else vista.textContent = tasa ? `Equivale a ${formatearBolivares(Math.round(valor * tasa * 100) / 100)} con la tasa de hoy.` : '';
   }
 
+  function cargarPreciosActuales() {
+    const elegido = selectPrecioActual.value;
+    const grupos = contarPreciosFijosBs(productos);
+    selectPrecioActual.replaceChildren(
+      new Option('Selecciona un precio', ''),
+      ...grupos.map(([precio, cantidad]) => new Option(`${formatearBolivares(precio)} · ${cantidad} producto${cantidad === 1 ? '' : 's'}`, String(precio))),
+    );
+    selectPrecioActual.value = grupos.some(([precio]) => String(precio) === elegido) ? elegido : '';
+    selectPrecioActual.disabled = grupos.length === 0;
+    pintarCatalogoPrecios();
+  }
+
   function abrirPreciosLote() {
     errorPrecioLote.classList.add('hidden');
     campoPrecioLote.value = '';
+    if (localVidriosId) {
+      monedaLote = 'BS';
+      selectPrecioActual.value = '';
+      cargarPreciosActuales();
+    }
     pintarPreciosLote();
     dlgPrecios.showModal();
-    campoPrecioLote.focus();
+    if (localVidriosId) selectPrecioActual.focus();
+    else campoPrecioLote.focus();
   }
   $('pr-cambiar-precios').addEventListener('click', abrirPreciosLote);
   $('pr-precios-cancelar').addEventListener('click', () => {
@@ -598,9 +763,15 @@ const claseSelect =
     if (aplicandoPrecios) e.preventDefault();
   });
   campoPrecioLote.addEventListener('input', pintarPreciosLote);
+  selectPrecioActual.addEventListener('change', () => {
+    pintarCatalogoPrecios();
+    listaPrecios.scrollTop = 0;
+    pintarPreciosLote();
+  });
   for (const radio of document.querySelectorAll('input[name="pr-precios-alcance"]')) radio.addEventListener('change', pintarPreciosLote);
   for (const [id, valor] of [['pr-precios-usd', 'USD'], ['pr-precios-bs', 'BS']] as const) {
     $(id).addEventListener('click', () => {
+      if (localVidriosId) return;
       monedaLote = valor;
       pintarPreciosLote();
     });
@@ -631,51 +802,172 @@ const claseSelect =
     botonAplicarPrecios.disabled = true;
     botonAplicarPrecios.textContent = 'Cambiando...';
     try {
-      const r = await inventoryService.cambiarPreciosLote(destino.ids, monedaLote, valor);
+      const r = await inventoryService.cambiarPreciosLote(destino.ids, monedaLote, valor, destino.grupoBs);
       dlgPrecios.close();
-      mostrarMensaje(`Listo: ${r.actualizados} producto${r.actualizados === 1 ? '' : 's'} con precio ${textoPrecio}${monedaLote === 'BS' ? ' fijo' : ''}.`, true);
+      const omitidos = destino.grupoBs && r.actualizados < destino.ids.length;
+      mostrarMensaje(
+        omitidos ? `Se actualizaron ${r.actualizados} de ${destino.ids.length} productos. Revisa el grupo de precios actual.` : `Listo: ${r.actualizados} producto${r.actualizados === 1 ? '' : 's'} con precio ${textoPrecio}${monedaLote === 'BS' ? ' fijo' : ''}.`,
+        !omitidos,
+      );
       await recargarProductos();
     } catch (err) {
       falla(err instanceof Error ? err.message : 'No se pudieron cambiar los precios.');
     } finally {
       aplicandoPrecios = false;
-      botonAplicarPrecios.disabled = false;
       botonAplicarPrecios.textContent = 'Cambiar precios';
+      pintarPreciosLote();
     }
   });
 
-  $('pr-eliminar').addEventListener('click', async () => {
+  const dlgRetiro = $<HTMLDialogElement>('pr-retiro-dialogo');
+  const confirmarRetiro = $<HTMLInputElement>('pr-retiro-confirmar');
+  const ejecutarRetiro = $<HTMLButtonElement>('pr-retiro-ejecutar');
+  let retiro: { local: { id: string; nombre: string }; productos: ProductoConRelaciones[] } | null = null;
+
+  async function eliminarElegidos(elegidos: ProductoConRelaciones[], local: { id: string; nombre: string } | null) {
+    procesandoEliminacion = true;
+    pintarBarraSeleccion(filtrar());
+    try {
+      const ids = elegidos.map((p) => p.id);
+      const r = local
+        ? await inventoryService.quitarProductosDelLocal(local.id, ids, elegidos.map((p) => ({ id: p.id, stock: p.stock_actual })))
+        : await inventoryService.eliminarProductos(ids);
+      const cantidad = `${r.eliminados.length} producto${r.eliminados.length === 1 ? '' : 's'}`;
+      const unidades = 'unidadesRetiradas' in r ? (r.unidadesRetiradas as number) : 0;
+      const resumen = local
+        ? `Se eliminaron ${cantidad} de ${local.nombre}. Unidades retiradas del stock: ${unidades}.`
+        : `Se eliminaron ${cantidad}.`;
+      const aviso = r.bloqueados.map((b) => `${b.nombre}: ${b.motivo}`).join(' ');
+      mostrarMensaje(aviso ? resumen + ' ' + aviso : resumen, r.bloqueados.length === 0);
+      seleccion.clear();
+      for (const b of r.bloqueados) seleccion.add(b.id);
+      await recargarProductos();
+    } catch (err) {
+      mostrarMensaje(err instanceof Error ? err.message : 'No se pudo completar el cambio.', false);
+    } finally {
+      procesandoEliminacion = false;
+      pintarBarraSeleccion(filtrar());
+    }
+  }
+
+  $('pr-eliminar').addEventListener('click', () => {
+    if (procesandoEliminacion) return;
     const elegidos = productos.filter((p) => seleccion.has(p.id));
-    if (elegidos.length === 0) return;
+    if (!elegidos.length) return;
+    const local = localSeleccionado;
+    const limite = local ? LIMITE_RETIRO_LOCAL : 100;
+    if (elegidos.length > limite) return mostrarMensaje(`Selecciona hasta ${limite} productos por operación.`, false);
     const stock = elegidos.reduce((suma, p) => suma + p.stock_actual, 0);
-    const nombres = elegidos.slice(0, 8).map((p) => `  · ${p.nombre}`).join('\n') + (elegidos.length > 8 ? `\n  … y ${elegidos.length - 8} más` : '');
+    const primeros = elegidos.slice(0, 8);
+    const resto = elegidos.length - primeros.length;
+    if (local) {
+      retiro = { local, productos: elegidos };
+      $('pr-retiro-titulo').textContent = `Eliminar de ${local.nombre}`;
+      $('pr-retiro-resumen').textContent = `Productos seleccionados: ${elegidos.length}. Unidades que saldrán del stock: ${stock}.`;
+      $('pr-retiro-productos').innerHTML = primeros.map((p) => `<li>${escapar(p.nombre)} · ${p.stock_actual} u.</li>`).join('')
+        + (resto ? `<li>Y ${resto} más</li>` : '');
+      confirmarRetiro.value = '';
+      ejecutarRetiro.disabled = true;
+      dlgRetiro.showModal();
+      return;
+    }
+    const nombres = primeros.map((p) => `  · ${p.nombre}`).join('\n') + (resto ? `\n  … y ${resto} más` : '');
     const respuesta = prompt(
       `Vas a ELIMINAR ${elegidos.length} producto${elegidos.length === 1 ? '' : 's'} con sus ${stock} unidad${stock === 1 ? '' : 'es'} en stock, de TODOS los locales:\n\n${nombres}\n\nNo se puede deshacer. Los que ya tengan ventas, traslados o bajas NO se borrarán.\n\nEscribe ELIMINAR para confirmar:`
     );
     if (respuesta === null) return;
     if (respuesta.trim().toUpperCase() !== 'ELIMINAR') return mostrarMensaje('No se eliminó nada: la palabra de confirmación no coincidía.', false);
-    const boton = $('pr-eliminar') as HTMLButtonElement;
-    boton.disabled = true;
+    void eliminarElegidos(elegidos, null);
+  });
+  confirmarRetiro.addEventListener('input', () => { ejecutarRetiro.disabled = confirmarRetiro.value.trim().toUpperCase() !== 'ELIMINAR'; });
+  $('pr-retiro-cancelar').addEventListener('click', () => dlgRetiro.close());
+  $('pr-retiro-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!retiro || ejecutarRetiro.disabled || procesandoEliminacion) return;
+    const { local, productos: elegidos } = retiro;
+    retiro = null;
+    dlgRetiro.close();
+    void eliminarElegidos(elegidos, local);
+  });
+
+  const dlgRestar = $<HTMLDialogElement>('pr-restar-dialogo');
+  const cantidadRestar = $<HTMLInputElement>('pr-restar-cantidad');
+  const notaRestar = $<HTMLInputElement>('pr-restar-nota');
+  const errorRestar = $('pr-restar-error');
+  const confirmarRestar = $<HTMLButtonElement>('pr-restar-confirmar');
+  const cancelarRestar = $<HTMLButtonElement>('pr-restar-cancelar');
+  let productoRestar: ProductoConRelaciones | null = null;
+  let guardandoResta = false;
+
+  function pintarResta() {
+    const stock = productoRestar?.stock_actual ?? 0;
+    const cantidad = cantidadRestar.valueAsNumber;
+    const valida = cantidadRestar.validity.valid && Number.isInteger(cantidad) && cantidad > 0;
+    confirmarRestar.disabled = guardandoResta || !valida;
+    $('pr-restar-stock').textContent = valida
+      ? `Stock actual: ${stock} u. · Quedarán ${stock - cantidad} u.`
+      : `Stock actual: ${stock} u.`;
+  }
+
+  cantidadRestar.addEventListener('input', pintarResta);
+  cancelarRestar.addEventListener('click', () => dlgRestar.close());
+  dlgRestar.addEventListener('cancel', (evento) => {
+    if (guardandoResta) evento.preventDefault();
+  });
+  $('pr-restar-form').addEventListener('submit', async (evento) => {
+    evento.preventDefault();
+    if (confirmarRestar.disabled || !esAdministrador || !productoRestar || !localSeleccionado) return;
+    const { id, nombre } = productoRestar;
+    const cantidad = cantidadRestar.valueAsNumber;
+    guardandoResta = true;
+    cancelarRestar.disabled = true;
+    errorRestar.classList.add('hidden');
+    pintarResta();
     try {
-      const r = await inventoryService.eliminarProductos(elegidos.map((p) => p.id));
-      const aviso = r.bloqueados.length
-        ? ` No se borraron ${r.bloqueados.length} porque ya tienen historial (ventas, traslados o bajas): ${r.bloqueados.map((b) => b.nombre).join(', ')}. Para retirar su stock usa una baja en Mercancía → Descargo.`
-        : '';
-      mostrarMensaje(`Se eliminaron ${r.eliminados.length} producto${r.eliminados.length === 1 ? '' : 's'}.${aviso}`, r.bloqueados.length === 0);
-      seleccion.clear();
-      for (const b of r.bloqueados) seleccion.add(b.id); // los que no se pudieron borrar quedan marcados
-      await recargarProductos();
-    } catch (err) {
-      mostrarMensaje(err instanceof Error ? err.message : 'No se pudo eliminar.', false);
+      await inventoryService.darDeBajaPorCantidad({
+        productoId: id, localId: localSeleccionado.id, cantidad, ajusteInventario: true, nota: notaRestar.value,
+      });
+      dlgRestar.close();
+      mostrarMensaje(`Se restaron ${cantidad} unidades de «${nombre}».`, true);
+      try {
+        await recargarProductos();
+      } catch {
+        mostrarMensaje('El ajuste se guardó. Recarga la página para ver el stock actualizado.', true);
+      }
+    } catch (error) {
+      errorRestar.textContent = error instanceof Error ? error.message : 'No se pudo restar el stock.';
+      errorRestar.classList.remove('hidden');
     } finally {
-      boton.disabled = false;
+      guardandoResta = false;
+      cancelarRestar.disabled = false;
+      pintarResta();
     }
   });
 
   filas.addEventListener('click', (e) => {
     const objetivo = e.target as HTMLElement;
+    const idRestar = objetivo.closest<HTMLElement>('[data-restar-stock]')?.dataset.restarStock;
+    if (idRestar && esAdministrador && localSeleccionado && !guardandoResta) {
+      const producto = productos.find((p) => p.id === idRestar);
+      if (!producto || !esPorCantidad(producto) || producto.stock_actual <= 0) return;
+      productoRestar = producto;
+      $('pr-restar-producto').textContent = `${producto.nombre} · ${localSeleccionado.nombre}`;
+      cantidadRestar.max = String(Math.min(producto.stock_actual, 500));
+      cantidadRestar.value = '';
+      notaRestar.value = '';
+      errorRestar.classList.add('hidden');
+      pintarResta();
+      dlgRestar.showModal();
+      return;
+    }
 
 
+    const idEtiquetas = objetivo.closest<HTMLElement>('[data-etiquetas-producto]')?.dataset.etiquetasProducto;
+    if (idEtiquetas && esAdministrador) {
+      const producto = productos.find((p) => p.id === idEtiquetas);
+      if (producto) abrir('easystem:etiquetas-producto', producto);
+      return;
+    }
     const editar = objetivo.closest<HTMLElement>('[data-editar]')?.dataset.editar;
     if (editar) abrir('easystem:abrir-producto', { productoId: editar });
   });
@@ -706,15 +998,24 @@ const claseSelect =
     reconstruirIndice();
     pintarCategorias();
     pintar();
+    if (dlgPrecios.open) {
+      if (localVidriosId) cargarPreciosActuales();
+      pintarPreciosLote();
+    }
   }
   window.addEventListener('easystem:productos-cambiaron', recargarProductos);
   // Otro dispositivo vendió, ingresó mercancía o editó productos: la lista se actualiza sola (conserva filtros y página)
-  alCambiarDatos(['productos', 'inventario_local'], recargarProductos);
+  const contextoInicial = inventoryService.obtenerContextoLocal().then((contexto) => {
+    alCambiarDatos(['productos', 'inventario_local'], recargarProductos, undefined, contexto?.local?.id);
+    return contexto;
+  });
 
-  Promise.all([inventoryService.listarProductos(), inventoryService.obtenerContextoLocal()]).then(([lista, contexto]) => {
+  const cargaInicial = Promise.all([inventoryService.listarProductos(), contextoInicial]).then(([lista, contexto]) => {
     productos = lista;
     carga = 'lista';
     vistaDeLocal = !!contexto?.local;
+    localSeleccionado = contexto?.local ?? null;
+    localVidriosId = contexto?.local?.tipo === 'vidrios' ? contexto.local.id : null;
     const rol = contexto?.sesion.rol;
     esAdministrador = esGlobal(rol);
     puedeEntradas = esGerencia(rol);

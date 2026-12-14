@@ -4,8 +4,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { crearEntornoDePrueba, crearUsuarioDePrueba, IDS_LOCALES, peticionComo, reiniciarBase, sembrarLocales } from './ayudas';
 import { cargarSesion, type Sesion } from '../../src/server/authz';
 import { ErrorApi } from '../../src/server/errores';
-import { actualizarProducto, cambiarPreciosLote, crearProducto, crearProductosRapidos, listarProductos } from '../../src/server/servicios/catalogo';
+import { actualizarProducto, cambiarPreciosLote, crearProducto, crearProductosRapidos, guardarPreciosDeCaja, listarProductos, obtenerProductoPorCodigo } from '../../src/server/servicios/catalogo';
 import { registrarTasa } from '../../src/server/servicios/tasas';
+import { obtenerUnidadPorCodigo, registrarMovimiento } from '../../src/server/servicios/movimientos';
+import { SUPERVISOR_PANTALLAS_ID } from '../../src/lib/constantes-locales';
 
 const env = crearEntornoDePrueba();
 let admin: Sesion;
@@ -35,6 +37,66 @@ async function rechazo(promesa: Promise<unknown>, status: number, codigo: string
 const tasa = (valor: number, fecha = '2026-11-11') => registrarTasa(env, admin, { fecha, tasa: valor });
 const fila = (id: string) => env.DB.prepare('SELECT precio_venta, moneda_precio, precio_bs FROM productos WHERE id = ?').bind(id).first<{ precio_venta: number; moneda_precio: string; precio_bs: number | null }>();
 const vidrio = (n: number, extra: object = {}) => ({ codigo_barras: `20000000000${n}0`, nombre: `Vidrio sencillo modelo ${n}`, categoria: 'Vidrios Templados', precio_venta: 1.22, ...extra });
+
+it('permite guardar desde caja a José Antonio como supervisor y conserva la restricción para otras cuentas', async () => {
+  const producto = await crearProducto(env, admin, vidrio(8));
+  const joseAntonio: Sesion = { ...gerente, userId: SUPERVISOR_PANTALLAS_ID, rol: 'supervisor' };
+  const cambios = [{ id: producto.id, precio: 1 }];
+  await rechazo(guardarPreciosDeCaja(env, { ...joseAntonio, userId: encargado.userId }, 'USD', cambios), 403, 'sin_permiso');
+  await rechazo(guardarPreciosDeCaja(env, { ...joseAntonio, rol: 'vendedor' }, 'USD', cambios), 403, 'sin_permiso');
+  expect(await guardarPreciosDeCaja(env, joseAntonio, 'USD', cambios)).toEqual([
+    { id: producto.id, moneda_precio: 'USD', precio_bs: null, precio_venta: 1 },
+  ]);
+  expect(await obtenerProductoPorCodigo(env, encargado, producto.codigo_barras)).toMatchObject({ precio_venta: 1 });
+});
+
+it('guarda precios de caja distintos y el próximo escaneo los lee en otro local', async () => {
+  await tasa(900);
+  const a = await crearProducto(env, admin, vidrio(1));
+  const b = await crearProducto(env, admin, vidrio(2));
+  const { unidadCodigos: [codigo] } = await registrarMovimiento(env, admin, {
+    productoId: a.id, localId: IDS_LOCALES.vidrios, tipo: 'ENTRADA', cantidad: 1,
+  });
+  const precios = [{ id: a.id, precio: 1800 }, { id: b.id, precio: 2700 }];
+  await rechazo(guardarPreciosDeCaja(env, encargado, 'BS', precios), 403, 'sin_permiso');
+  await rechazo(guardarPreciosDeCaja(env, gerente, 'BS', [...precios, { id: 'borrado', precio: 900 }]), 409, 'producto_no_existe');
+  expect(await fila(a.id)).toMatchObject({ precio_venta: 1.22 });
+  const versionCatalogo = () => env.DB.prepare("SELECT version FROM cambios WHERE tabla = 'productos' AND local_id = ''").first<number>('version');
+  const antes = await versionCatalogo();
+  expect(await guardarPreciosDeCaja(env, gerente, 'BS', precios)).toEqual(expect.arrayContaining([
+    { id: a.id, moneda_precio: 'BS', precio_bs: 1800, precio_venta: 2 },
+    { id: b.id, moneda_precio: 'BS', precio_bs: 2700, precio_venta: 3 },
+  ]));
+  expect(await versionCatalogo()).toBe(antes! + 1);
+  expect(await obtenerProductoPorCodigo(env, encargado, a.codigo_barras)).toMatchObject({ moneda_precio: 'BS', precio_bs: 1800 });
+  expect(await obtenerUnidadPorCodigo(env, encargado, codigo)).toMatchObject({ precio_catalogo: { moneda_precio: 'BS', precio_bs: 1800, precio_venta: 2 } });
+  await tasa(1000);
+  expect(await fila(a.id)).toMatchObject({ precio_bs: 1800, precio_venta: 1.8 });
+  await guardarPreciosDeCaja(env, admin, 'USD', [{ id: a.id, precio: 4.25 }]);
+  expect(await fila(a.id)).toEqual({ moneda_precio: 'USD', precio_bs: null, precio_venta: 4.25 });
+});
+
+it('cambia solo el grupo fijo actual de Vidrios y comprueba el precio al escribir', async () => {
+  await tasa(900);
+  const [a, b, dolares, otroLocal] = await Promise.all([
+    crearProducto(env, admin, vidrio(1, { moneda_precio: 'BS', precio_bs: 1100 })),
+    crearProducto(env, admin, vidrio(2, { moneda_precio: 'BS', precio_bs: 2200, control_por_cantidad: 1 })),
+    crearProducto(env, admin, vidrio(3, { precio_venta: 1100 / 900 })),
+    crearProducto(env, admin, vidrio(4, { moneda_precio: 'BS', precio_bs: 1100 })),
+  ]);
+  await env.DB.batch([a, b, dolares, otroLocal].map((p) => env.DB.prepare(
+    'INSERT INTO inventario_local (local_id, producto_id, stock_actual, stock_minimo) VALUES (?, ?, 0, 0)'
+  ).bind(p.id === otroLocal.id ? IDS_LOCALES.accesorios : IDS_LOCALES.vidrios, p.id)));
+  const ids = [a.id, b.id, dolares.id, otroLocal.id];
+  const grupoBs = { localId: IDS_LOCALES.vidrios, precioActual: 1100 };
+  expect(await cambiarPreciosLote(env, gerente, { ids, moneda: 'BS', precio: 1300, grupoBs })).toMatchObject({ actualizados: 1 });
+  expect(await cambiarPreciosLote(env, admin, { ids, moneda: 'BS', precio: 1500, grupoBs })).toMatchObject({ actualizados: 0 });
+  expect(await cambiarPreciosLote(env, admin, { ids, moneda: 'BS', precio: 2400, grupoBs: { ...grupoBs, precioActual: 2200 } })).toMatchObject({ actualizados: 1 });
+  expect((await fila(a.id))?.precio_bs).toBe(1300);
+  expect((await fila(b.id))?.precio_bs).toBe(2400);
+  expect((await fila(dolares.id))?.moneda_precio).toBe('USD');
+  expect((await fila(otroLocal.id))?.precio_bs).toBe(1100);
+});
 
 describe('crear con precio fijo en bolívares', () => {
   it('guarda los Bs escritos y calcula el equivalente en dólares con la tasa de hoy (6 decimales)', async () => {

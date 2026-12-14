@@ -3,6 +3,7 @@ import DashboardLayout from '../layouts/DashboardLayout.astro';
 import FormularioPromotor from '../components/promotores/FormularioPromotor.astro';
 import CerrarPendiente from '../components/promotores/CerrarPendiente.astro';
 import ListaPromotores from '../components/promotores/ListaPromotores.astro';
+import PagoSemanal from '../components/nomina/PagoSemanal.astro';
 
 const campo =
   'w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 sm:py-2 sm:text-sm placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:disabled:bg-slate-800/50';
@@ -16,7 +17,7 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
 
 <DashboardLayout
   titulo="Nómina"
-  subtitulo="Empleados (pago quincenal) y promotores (pago diario) de todos los locales"
+  subtitulo="Pagos semanales de empleados y pagos diarios de promotores"
   tituloPestana="Nómina · EASYSTEM"
   roles={['administrador', 'gerente', 'contador']}
 >
@@ -27,15 +28,18 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
   </div>
 
   <!-- Tipo de trabajador -->
-  <div class="flex flex-wrap gap-2 print:hidden" role="tablist" aria-label="Empleados o promotores">
-    <button id="pn-tab-fijos" type="button" role="tab" aria-selected="true" class="rounded-lg border px-4 py-2 text-sm font-semibold transition">
-      Empleados <span class="font-normal opacity-70">· pago quincenal</span>
+  <div class="flex flex-wrap gap-2 print:hidden" role="tablist" aria-label="Vistas de nómina">
+    <button id="pn-tab-semanal" type="button" role="tab" aria-selected="true" class="rounded-lg border border-brand-600 bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition">Pago semanal</button>
+    <button id="pn-tab-fijos" type="button" role="tab" aria-selected="false" class="rounded-lg border px-4 py-2 text-sm font-semibold transition">
+      Historial quincenal
     </button>
     <button id="pn-tab-indep" type="button" role="tab" aria-selected="false" class="rounded-lg border px-4 py-2 text-sm font-semibold transition">
       Promotores <span class="font-normal opacity-70">· pago diario</span>
     </button>
   </div>
 
+  <PagoSemanal />
+  <div id="pn-historico" class="hidden space-y-4">
   <!-- Barra de herramientas -->
   <div class={`${claseTarjeta} print:hidden`}>
     <div class="flex flex-col gap-3 xl:flex-row xl:items-end">
@@ -76,7 +80,6 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
         Mostrar inactivos
       </label>
       <div class="flex flex-wrap gap-2">
-        <button id="pn-generar" type="button" class={botonSecundario}>Generar quincena</button>
         <button id="pn-imprimir" type="button" class={botonSecundario}>Imprimir reporte</button>
         <button id="pn-nuevo" type="button" class="bg-marca rounded-lg px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:brightness-110">+ Nuevo empleado</button>
       </div>
@@ -169,6 +172,8 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
   <CerrarPendiente />
 
   <!-- Trabajador (nuevo / editar) -->
+  </div>
+
   <dialog id="em-dialogo" aria-labelledby="em-titulo" class={claseDialogo}>
     <form id="em-form" novalidate class="flex max-h-[90vh] flex-col">
       <div class="space-y-4 overflow-y-auto px-5 pb-4 pt-5">
@@ -204,13 +209,22 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
             <label for="em-local" class={etiqueta}>Local *</label>
             <select id="em-local" class={`mt-1 ${campo}`}></select>
           </div>
-          <div id="em-bloque-salario">
-            <label for="em-salario" class={etiqueta}>Salario mensual ($) *</label>
-            <input id="em-salario" type="number" inputmode="decimal" min="0" step="0.01" class={`mt-1 ${campo}`} />
+          <div id="em-bloque-tarifa">
+            <label for="em-tarifa" class={etiqueta}>Tarifa diaria (€)</label>
+            <input id="em-tarifa" type="number" inputmode="decimal" min="0.01" max="10000" step="0.01" placeholder="7,00" class={`mt-1 ${campo}`} />
+          </div>
+          <div>
+            <label for="em-referencia-semanal" class={etiqueta}>Pago por 6 días (€)</label>
+            <input id="em-referencia-semanal" type="number" inputmode="decimal" min="0.01" max="100000" step="0.01" class={`mt-1 ${campo}`} />
           </div>
           <div>
             <label for="em-ingreso" class={etiqueta}>Fecha de ingreso</label>
             <input id="em-ingreso" type="date" class={`mt-1 ${campo}`} />
+          </div>
+          <div class="sm:col-span-2">
+            <label for="em-comision-venta" class={etiqueta}>Comisión por venta (opcional)</label>
+            <input id="em-comision-venta" maxlength="200" type="text" placeholder="Monto o regla acordada" class={`mt-1 ${campo}`} />
+            <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Se ajusta manualmente. El pago semanal se calcula con los días trabajados.</p>
           </div>
           <div id="em-bloque-estado" class="hidden">
             <label for="em-estado" class={etiqueta}>Estado</label>
@@ -220,10 +234,35 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
             </select>
           </div>
         </div>
-        <p id="em-quincena" class="text-xs font-medium text-brand-700 dark:text-brand-300"></p>
+        <fieldset class="grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-2 dark:border-slate-700">
+          <legend class={etiqueta}>Datos bancarios (opcionales)</legend>
+          <label class={etiqueta}>Banco
+            <input id="em-banco" maxlength="90" type="text" placeholder="Ej. 0102 · Banco de Venezuela" class={`mt-1 ${campo}`} />
+          </label>
+          <label class={etiqueta}>Teléfono de Pago Móvil
+            <input id="em-telefono" maxlength="20" type="tel" placeholder="Ej. 04141234567" class={`mt-1 ${campo}`} />
+          </label>
+          <label class={etiqueta}>Nombre del titular
+            <input id="em-titular" maxlength="120" type="text" autocomplete="off" placeholder="Si la cuenta es de otra persona" class={`mt-1 ${campo}`} />
+          </label>
+          <label class={etiqueta}>Documento del titular
+            <input id="em-documento" maxlength="24" type="text" placeholder="Usa la cédula del empleado si se deja en blanco" class={`mt-1 ${campo}`} />
+          </label>
+          <label class={etiqueta}>Tipo de cuenta
+            <select id="em-tipo-cuenta" class={`mt-1 ${campo}`}>
+              <option value="">Seleccionar</option>
+              <option value="CORRIENTE">Corriente</option>
+              <option value="AHORRO">Ahorro</option>
+            </select>
+          </label>
+          <label class={etiqueta}>Número de cuenta
+            <input id="em-numero-cuenta" type="text" inputmode="numeric" autocomplete="off" maxlength="20" class={`mt-1 ${campo}`} />
+          </label>
+        </fieldset>
         <p id="em-error" role="alert" class="hidden rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-500/10 dark:text-red-400"></p>
       </div>
-      <div class="flex gap-3 border-t border-slate-200 bg-slate-50 px-5 py-4 dark:border-slate-800 dark:bg-slate-800/40">
+      <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 bg-slate-50 px-5 py-4 dark:border-slate-800 dark:bg-slate-800/40">
+        <button id="em-eliminar" type="button" class="hidden w-full rounded-lg border border-red-300 px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60 sm:w-auto dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950">Eliminar empleado</button>
         <button id="em-cancelar" type="button" class="flex-1 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">Cancelar</button>
         <button id="em-guardar" type="submit" class="bg-marca flex-1 rounded-lg px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-60">Guardar</button>
       </div>
@@ -452,7 +491,7 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
   function construirFilas(): Fila[] {
     const porEmpleado = new Map(nominas.map((n) => [n.empleado_id, n]));
     return filtrarEmpleados(
-      empleados.filter((e) => !esIndep(e)),
+      empleados.filter((e) => !esIndep(e) && porEmpleado.has(e.id)),
       new Set(porEmpleado.keys())
     )
       .map((empleado) => {
@@ -523,7 +562,7 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
     return `
       <td class="px-4 py-3 print:hidden sm:text-right">
         <div class="flex flex-wrap gap-1.5 sm:justify-end">
-          ${accionPago}
+          ${esIndep(e) || f.estado === 'PAGADO' ? accionPago : ''}
           <button type="button" data-editar="${e.id}" class="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">Editar</button>
         </div>
       </td>`;
@@ -664,9 +703,10 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
   const CLASE_TAB_ACTIVA = ['border-brand-600', 'bg-brand-600', 'text-white', 'shadow-sm'];
   const CLASE_TAB_INACTIVA = ['border-slate-200', 'bg-white', 'text-slate-700', 'hover:bg-slate-50', 'dark:border-slate-700', 'dark:bg-slate-900', 'dark:text-slate-200', 'dark:hover:bg-slate-800'];
 
+  let semanalVisible = true;
   function aplicarVista() {
     const fijos = vista === 'fijos';
-    for (const [id, activa] of [['pn-tab-fijos', fijos], ['pn-tab-indep', !fijos]] as const) {
+    for (const [id, activa] of [['pn-tab-semanal', semanalVisible], ['pn-tab-fijos', !semanalVisible && fijos], ['pn-tab-indep', !semanalVisible && !fijos]] as const) {
       const tab = $(id);
       tab.setAttribute('aria-selected', String(activa));
       tab.classList.remove(...CLASE_TAB_ACTIVA, ...CLASE_TAB_INACTIVA);
@@ -674,11 +714,13 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
     }
     $('pn-bloque-quincena').classList.toggle('hidden', !fijos);
     $('pn-bloque-dia').classList.toggle('hidden', fijos);
-    $('pn-generar').classList.toggle('hidden', !fijos);
+    $('semanal').classList.toggle('hidden', !semanalVisible);
+    $('pn-historico').classList.toggle('hidden', semanalVisible);
     $('pn-sec-fijos').classList.toggle('hidden', !fijos);
     $('pn-sec-indep').classList.toggle('hidden', fijos);
     $('pn-sec-promotores').classList.toggle('hidden', fijos);
-    $('pn-nuevo').textContent = fijos ? '+ Nuevo empleado' : '+ Nuevo promotor';
+    $('pn-nuevo').classList.toggle('hidden', fijos);
+    $('pn-nuevo').textContent = '+ Nuevo promotor';
   }
 
   // La lista de promotores (componente propio) comparte el filtro de local y la búsqueda de esta pantalla
@@ -711,7 +753,14 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
     }
   }
 
+  $('pn-tab-semanal').addEventListener('click', () => {
+    semanalVisible = true;
+    aplicarVista();
+    window.dispatchEvent(new Event('easystem:nomina-semanal-visible'));
+  });
+
   async function cambiarVista(nueva: Vista) {
+    semanalVisible = false;
     vista = nueva;
     aplicarVista();
     await recargar();
@@ -743,22 +792,6 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
   verInactivos.addEventListener('change', pintar);
   $('pn-imprimir').addEventListener('click', () => window.print());
 
-  $('pn-generar').addEventListener('click', async () => {
-    const visibles = construirFilas().map((f) => f.empleado);
-    try {
-      const creados = await inventoryService.generarPagosPendientes(visibles, periodo);
-      await recargar();
-      avisar(
-        exito,
-        creados > 0
-          ? `Quincena ${periodo.etiqueta}: se generaron ${creados} pago${creados === 1 ? '' : 's'} pendiente${creados === 1 ? '' : 's'}.`
-          : 'Todos los empleados fijos activos ya tienen su pago en esta quincena.'
-      );
-    } catch (err) {
-      avisar(error, mensajeDeError(err, 'No se pudo generar la quincena.'));
-    }
-  });
-
   // ---------------------------------------------------------------------------------------------
   // Trabajador (nuevo / editar)
   // ---------------------------------------------------------------------------------------------
@@ -772,34 +805,28 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
     cedula: $<HTMLInputElement>('em-cedula'),
     cargo: $<HTMLInputElement>('em-cargo'),
     local: $<HTMLSelectElement>('em-local'),
-    salario: $<HTMLInputElement>('em-salario'),
+    tarifa: $<HTMLInputElement>('em-tarifa'),
+    referenciaSemanal: $<HTMLInputElement>('em-referencia-semanal'),
+    tipoCuenta: $<HTMLSelectElement>('em-tipo-cuenta'),
+    numeroCuenta: $<HTMLInputElement>('em-numero-cuenta'),
+    banco: $<HTMLInputElement>('em-banco'),
+    titular: $<HTMLInputElement>('em-titular'),
+    comisionVenta: $<HTMLInputElement>('em-comision-venta'),
+    documento: $<HTMLInputElement>('em-documento'),
+    telefono: $<HTMLInputElement>('em-telefono'),
     ingreso: $<HTMLInputElement>('em-ingreso'),
     estado: $<HTMLSelectElement>('em-estado'),
   };
   let editandoEmpleado: Empleado | null = null;
-
-  /** Según el tipo: un fijo tiene salario y quincena; un independiente no (se le paga por día según lo que revende). */
-  function actualizarFormularioTipo() {
-    const independiente = em.tipo.value === 'INDEPENDIENTE';
-    $('em-bloque-salario').classList.toggle('hidden', independiente);
-    $('em-tipo-ayuda').textContent = independiente
-      ? 'No tiene salario ni quincena: se le paga cada día su ganancia por lo que revendió (lo vendido por encima del precio).'
-      : 'Cobra cada quincena: la mitad del salario mensual, más bonos y menos deducciones.';
-    em.cargo.placeholder = independiente ? 'Revendedor independiente' : 'Cajera, Técnico...';
-    actualizarQuincenaEmpleado();
-  }
-  function actualizarQuincenaEmpleado() {
-    const salario = numero(em.salario.value);
-    $('em-quincena').textContent = em.tipo.value === 'FIJO' && salario > 0 ? `Pago quincenal: ${formatearMoneda(pagoBaseQuincenal(salario))}` : '';
-  }
-  em.salario.addEventListener('input', actualizarQuincenaEmpleado);
-  em.tipo.addEventListener('change', actualizarFormularioTipo);
+  const emGuardar = $<HTMLButtonElement>('em-guardar');
+  const emEliminar = $<HTMLButtonElement>('em-eliminar');
 
   function abrirEmpleado(empleado?: Empleado) {
     editandoEmpleado = empleado ?? null;
     emError.classList.add('hidden');
     $('em-titulo').textContent = empleado ? 'Editar empleado' : 'Nuevo empleado';
     $('em-bloque-estado').classList.toggle('hidden', !empleado);
+    emEliminar.classList.toggle('hidden', empleado?.estado !== 'ACTIVO' || empleado.tipo !== 'FIJO');
     em.local.innerHTML = locales.map((l) => `<option value="${l.id}">${escapar(l.nombre)}</option>`).join('');
     // Aquí solo se registran empleados fijos: los promotores se registran una sola vez, en el directorio de promotores
     em.tipo.value = 'FIJO';
@@ -809,13 +836,23 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
     em.cedula.value = empleado?.cedula ?? '';
     em.cargo.value = empleado?.cargo ?? '';
     em.local.value = empleado?.local_id ?? (selectLocal.value !== 'todos' ? selectLocal.value : (locales[0]?.id ?? ''));
-    em.salario.value = empleado && !esIndep(empleado) ? String(empleado.salario_base) : '';
+    em.tarifa.value = empleado?.tarifa_diaria_eur?.toString() ?? '';
+    em.referenciaSemanal.value = empleado?.referencia_semanal_eur?.toString() ?? '';
+    em.tipoCuenta.value = empleado?.pago_tipo_cuenta ?? '';
+    em.numeroCuenta.value = empleado?.pago_numero_cuenta ?? '';
+    em.banco.value = empleado?.pago_banco ?? '';
+    em.titular.value = empleado?.pago_titular ?? '';
+    em.comisionVenta.value = empleado?.comision_por_venta ?? '';
+    em.documento.value = empleado?.pago_documento ?? '';
+    em.telefono.value = empleado?.pago_telefono ?? '';
+    $('em-tipo-ayuda').textContent = 'Selecciona la tarifa de un día trabajado en euros.';
     em.ingreso.value = empleado?.fecha_ingreso ?? hoyISO();
     em.estado.value = empleado?.estado ?? 'ACTIVO';
-    actualizarFormularioTipo();
     emDialogo.showModal();
     em.nombre.focus();
   }
+
+  window.addEventListener('easystem:nomina-empleado', (e) => abrirEmpleado((e as CustomEvent<Empleado | undefined>).detail));
 
   $('pn-nuevo').addEventListener('click', () => {
     if (vista === 'independientes') window.dispatchEvent(new CustomEvent('easystem:abrir-promotor'));
@@ -835,13 +872,36 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
       avisar(error, mensajeDeError(err, 'No se pudo actualizar la lista de promotores.'));
     }
   });
-  $('em-cancelar').addEventListener('click', () => emDialogo.close());
+  $('em-cancelar').addEventListener('click', () => { if (!emGuardar.disabled) emDialogo.close(); });
+  emDialogo.addEventListener('cancel', (evento) => { if (emGuardar.disabled) evento.preventDefault(); });
+
+  emEliminar.addEventListener('click', async () => {
+    const empleado = editandoEmpleado;
+    if (emGuardar.disabled || empleado?.estado !== 'ACTIVO' || empleado.tipo !== 'FIJO') return;
+    const nombre = [empleado.nombre, empleado.apellido].filter(Boolean).join(' ');
+    if (!window.confirm('¿Eliminar a ' + nombre + ' de la nómina activa? Sus pagos registrados se conservarán.')) return;
+    emGuardar.disabled = emEliminar.disabled = true;
+    emError.classList.add('hidden');
+    try {
+      const actualizado = await inventoryService.actualizarEmpleado(empleado.id, { estado: 'INACTIVO' });
+      empleados = empleados.map((actual) => actual.id === actualizado.id ? actualizado : actual);
+      emDialogo.close();
+      window.dispatchEvent(new CustomEvent('easystem:nomina-empleado-guardado', { detail: empleado.id }));
+      pintar();
+      avisar(exito, 'Empleado retirado de la nómina activa.');
+    } catch (err) {
+      emError.textContent = mensajeDeError(err, 'No se pudo eliminar al empleado.');
+      emError.classList.remove('hidden');
+    } finally {
+      emGuardar.disabled = emEliminar.disabled = false;
+    }
+  });
 
   emForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     emError.classList.add('hidden');
-    const guardar = $<HTMLButtonElement>('em-guardar');
-    guardar.disabled = true;
+    if (emGuardar.disabled) return;
+    emGuardar.disabled = emEliminar.disabled = true;
     const independiente = em.tipo.value === 'INDEPENDIENTE';
     const datos = {
       local_id: em.local.value,
@@ -850,21 +910,47 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
       cedula: em.cedula.value,
       // Un revendedor no tiene un cargo "de nómina": si se deja vacío se le pone uno
       cargo: em.cargo.value.trim() || (independiente ? 'Revendedor independiente' : ''),
-      salario_base: independiente ? 0 : numero(em.salario.value),
+      salario_base: editandoEmpleado?.salario_base ?? 0,
+      tarifa_diaria_eur: em.tarifa.value === '' ? null : em.tarifa.valueAsNumber,
+      referencia_semanal_eur: em.referenciaSemanal.value === '' ? null : em.referenciaSemanal.valueAsNumber,
+      pago_tipo_cuenta: (em.tipoCuenta.value || null) as Empleado['pago_tipo_cuenta'],
+      pago_numero_cuenta: em.numeroCuenta.value.trim() || null,
+      pago_banco: em.banco.value.trim() || null,
+      pago_titular: em.titular.value.trim() || null,
+      comision_por_venta: em.comisionVenta.value.trim() || null,
+      pago_documento: em.documento.value.trim().toUpperCase() || null,
+      pago_telefono: em.telefono.value.replace(/\D/g, '') || null,
       fecha_ingreso: em.ingreso.value || hoyISO(),
     };
     try {
-      if (editandoEmpleado) await inventoryService.actualizarEmpleado(editandoEmpleado.id, { ...datos, estado: em.estado.value as Empleado['estado'] });
+      if ((!editandoEmpleado || datos.tarifa_diaria_eur !== null) && (!(datos.tarifa_diaria_eur! >= 0.01) || datos.tarifa_diaria_eur! > 10000 || em.tarifa.validity.stepMismatch)) {
+        throw new Error('Ingresa una tarifa por día en euros con hasta dos decimales.');
+      }
+      if (datos.pago_titular && !datos.pago_documento) throw new Error('Indica el documento del titular de la cuenta.');
+      if (datos.pago_numero_cuenta && !/^\d{20}$/.test(datos.pago_numero_cuenta)) {
+        throw new Error('Indica el número de cuenta de 20 dígitos.');
+      }
+      if (datos.referencia_semanal_eur !== null && (!em.referenciaSemanal.validity.valid || !Number.isFinite(datos.referencia_semanal_eur))) {
+        throw new Error('Revisa el pago por 6 días en euros.');
+      }
+      if (datos.pago_telefono && !/^0\d{10}$/.test(datos.pago_telefono)) throw new Error('Ingresa un teléfono de Pago Móvil con 11 dígitos.');
+      if (editandoEmpleado) await inventoryService.actualizarEmpleado(editandoEmpleado.id, {
+        ...datos,
+        apellido: datos.apellido.trim() || editandoEmpleado.apellido || undefined,
+        cedula: datos.cedula.trim() || editandoEmpleado.cedula || undefined,
+        estado: em.estado.value as Empleado['estado'],
+      });
       else await inventoryService.crearEmpleado({ ...datos, tipo: independiente ? 'INDEPENDIENTE' : 'FIJO' });
       empleados = await inventoryService.listarEmpleados();
       emDialogo.close();
+      window.dispatchEvent(new Event('easystem:nomina-empleado-guardado'));
       pintar();
       avisar(exito, editandoEmpleado ? 'Datos actualizados.' : 'Registrado.');
     } catch (err) {
       emError.textContent = mensajeDeError(err, 'No se pudo guardar al trabajador.');
       emError.classList.remove('hidden');
     } finally {
-      guardar.disabled = false;
+      emGuardar.disabled = emEliminar.disabled = false;
     }
   });
 
@@ -1275,7 +1361,7 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
       empleados = await inventoryService.listarEmpleados();
       promotores = await inventoryService.listarPromotores();
       aplicarVista();
-      await cargarVista();
+      if (!semanalVisible) await cargarVista();
       pintar();
       emitirFiltroPromotores();
 
@@ -1283,7 +1369,7 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
       alCambiarDatos(['nominas', 'nomina_reventas', 'empleados', 'promotores', 'locales'], async () => {
         empleados = await inventoryService.listarEmpleados();
         promotores = await inventoryService.listarPromotores();
-        await cargarVista();
+        if (!semanalVisible) await cargarVista();
         pintar();
         // Si esta ventana de pago estaba abierta y ese pago ya se registró en otro dispositivo, no se puede seguir editando
         if (pgDialogo.open && pagando && pagando.estado !== 'PAGADO') {

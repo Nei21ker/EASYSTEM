@@ -98,8 +98,8 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
     $('perfil-correo').textContent = sesion.email;
     $('perfil-iniciales').textContent = sesion.nombre.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase();
 
-    let local = esSinLocal(sesion.rol) ? 'Todos los locales' : 'Local asignado';
-    if (!esSinLocal(sesion.rol)) {
+    let local = esSinLocal(sesion.rol, sesion.local_id) ? 'Todos los locales' : 'Local asignado';
+    if (!esSinLocal(sesion.rol, sesion.local_id)) {
       // Con la clave temporal el servidor no entrega los locales: se deja el texto genérico
       const contexto = await obtenerContextoLocal().catch(() => null);
       local = contexto?.local?.nombre ?? (sesion.local_id ? 'Local asignado' : 'Sin local asignado');

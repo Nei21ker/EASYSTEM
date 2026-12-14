@@ -5,6 +5,7 @@ import CamaraEscaner from '../components/CamaraEscaner.astro';
 import DevolucionVenta from '../components/ventas/DevolucionVenta.astro';
 import PestanasHistorial from '../components/layout/PestanasHistorial.astro';
 import { METODOS_PAGO } from '../utils/pagos';
+import EditarPrecioVenta from '../components/ventas/EditarPrecioVenta.astro';
 
 const claseSelect =
   'rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200';
@@ -14,35 +15,21 @@ const claseBotonSecundario =
   'rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800';
 ---
 
-<DashboardLayout titulo="Ventas realizadas" subtitulo="Historial de ventas con cliente y tipo de cobro" roles={["administrador", "gerente", "supervisor", "encargado"]}>
+<DashboardLayout titulo="Ventas realizadas" subtitulo="Historial de ventas con cliente y tipo de cobro" roles={["administrador", "gerente", "supervisor", "utility", "encargado"]}>
   <PestanasHistorial activa="ventas" />
   <div class="space-y-4">
     <p id="hv-aviso-exito" role="status" class="hidden rounded-lg bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400"></p>
 
-    <!-- Filtros -->
-    <div class="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-      <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div class="flex flex-wrap items-center gap-2">
-          <button data-rango="hoy" class={claseRango}>Hoy</button>
-          <button data-rango="semana" class={claseRango}>Esta semana</button>
-          <button data-rango="mes" class={claseRango}>Este mes</button>
-          <button data-rango="personalizado" class={claseRango}>Personalizado</button>
-          <div id="hv-personalizado" class="hidden items-center gap-2">
-            <input id="hv-desde" type="date" class="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
-            <span class="text-xs text-slate-400">a</span>
-            <input id="hv-hasta" type="date" class="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
-          </div>
+    <div class="space-y-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4 dark:border-slate-800 dark:bg-slate-900">
+      <div class="flex flex-col gap-3 lg:flex-row lg:items-center">
+        <div class="flex flex-wrap items-stretch gap-2">
+          <button id="hv-filtrar" type="button" aria-haspopup="dialog" aria-controls="hv-filtros-dialogo" class="inline-flex min-h-10 items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-xs font-semibold text-brand-800 hover:bg-brand-100 dark:border-brand-500/40 dark:bg-brand-500/10 dark:text-brand-300">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-4" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4" /></svg>
+            Filtrar ventas
+          </button>
+          <button id="hv-resetear" type="button" aria-haspopup="dialog" class="hidden min-h-10 rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-50 dark:border-red-500/40 dark:text-red-400 dark:hover:bg-red-500/10">Resetear ventas</button>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <button id="hv-exportar" type="button" class={`${claseBotonSecundario} hidden`}>Exportar CSV</button>
-          <!-- Administrador y gerente: elegir ventas y eliminarlas (sus piezas vuelven al stock) -->
-          <button id="hv-seleccionar" type="button" class={`${claseBotonSecundario} hidden`}>Seleccionar</button>
-          <!-- Solo el administrador: borra todas las ventas y devuelve las piezas al stock -->
-          <button id="hv-resetear" type="button" class="hidden rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-50 dark:border-red-500/40 dark:text-red-400 dark:hover:bg-red-500/10">Resetear ventas</button>
-        </div>
-      </div>
-
-      <div class="flex flex-col gap-3 sm:flex-row">
+        <div class="flex min-w-0 flex-1 items-center gap-2">
         <div class="relative flex-1">
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400">
             <circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" stroke-linecap="round" />
@@ -51,15 +38,28 @@ const claseBotonSecundario =
             id="hv-buscador"
             type="search"
             autocomplete="off"
-            placeholder="Buscar por folio, nombre, cédula o teléfono..."
+            placeholder="Producto, cliente o folio"
+            aria-label="Buscar ventas por producto, cliente, folio, código de pieza u orden Cashea"
             class="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
           />
         </div>
-        <select id="hv-metodo" class={claseSelect} aria-label="Filtrar por tipo de cobro">
-          <option value="">Todos los tipos de cobro</option>
-          {METODOS_PAGO.map((m) => <option value={m.valor}>{m.etiqueta}</option>)}
-          <option value="MIXTO">Pago mixto (varios tipos de cobro)</option>
-        </select>
+          <button type="button" data-abrir-escaner aria-label="Buscar una venta por el QR de la pieza" class="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-brand-200 bg-brand-50 text-brand-800 hover:bg-brand-100 dark:border-brand-500/40 dark:bg-brand-500/10 dark:text-brand-300">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-5"><path d="M4 8V5a1 1 0 0 1 1-1h3m8 0h3a1 1 0 0 1 1 1v3m0 8v3a1 1 0 0 1-1 1h-3m-8 0H5a1 1 0 0 1-1-1v-3M4 12h16" /></svg>
+          </button>
+
+          <details id="hv-acciones" class="group relative hidden shrink-0">
+            <summary class={claseBotonSecundario + ' cursor-pointer list-none whitespace-nowrap [&::-webkit-details-marker]:hidden'}>Más acciones</summary>
+            <div class="absolute right-0 top-full z-10 mt-2 grid min-w-40 gap-1 rounded-lg border border-slate-200 bg-white p-1.5 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+              <button id="hv-exportar" type="button" class={claseBotonSecundario + ' hidden text-left'}>Exportar CSV</button>
+              <button id="hv-seleccionar" type="button" class={claseBotonSecundario + ' hidden text-left'}>Seleccionar</button>
+            </div>
+          </details>
+        </div>
+      </div>
+      <p id="hv-filtro-resumen" class="text-xs text-slate-500 dark:text-slate-400" aria-live="polite">Este mes</p>
+      <div id="hv-qr-resultado" class="hidden flex-wrap items-center gap-2">
+        <p id="hv-qr-estado" role="status" class="text-sm text-slate-600 dark:text-slate-300"></p>
+        <button id="hv-qr-limpiar" type="button" class={claseBotonSecundario + ' hidden'}>Volver al historial</button>
       </div>
 
       <p id="hv-aviso-vendedor" class="hidden rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500 dark:bg-slate-800/50 dark:text-slate-400">
@@ -155,6 +155,41 @@ const claseBotonSecundario =
   <DevolucionVenta />
   <CamaraEscaner />
 
+  <dialog id="hv-filtros-dialogo" aria-labelledby="hv-filtros-titulo" class="m-auto max-h-[90dvh] w-[min(94vw,28rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+    <form id="hv-filtros-form" class="space-y-4 p-4 sm:p-5">
+      <h2 id="hv-filtros-titulo" class="text-base font-semibold">Filtrar ventas</h2>
+      <fieldset class="space-y-2">
+        <legend class="mb-2 text-xs font-semibold text-slate-600 dark:text-slate-300">Período</legend>
+        <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <button type="button" data-rango="hoy" class={claseRango}>Hoy</button>
+          <button type="button" data-rango="semana" class={claseRango}>Esta semana</button>
+          <button type="button" data-rango="mes" class={claseRango}>Este mes</button>
+          <button type="button" data-rango="personalizado" class={claseRango}>Personalizado</button>
+        </div>
+        <div id="hv-personalizado" class="hidden grid-cols-2 gap-2">
+          <label class="min-w-0 text-xs font-semibold">Desde <input id="hv-desde" type="date" class={claseSelect + ' mt-1 w-full min-w-0 text-base'} /></label>
+          <label class="min-w-0 text-xs font-semibold">Hasta <input id="hv-hasta" type="date" class={claseSelect + ' mt-1 w-full min-w-0 text-base'} /></label>
+        </div>
+      </fieldset>
+      <label class="block text-xs font-semibold">Tipo de cobro
+        <select id="hv-metodo" class={claseSelect + ' mt-1 block w-full text-base'} aria-label="Filtrar por tipo de cobro">
+          <option value="">Todos los tipos de cobro</option>
+          {METODOS_PAGO.map((m) => <option value={m.valor}>{m.etiqueta}</option>)}
+          <option value="MIXTO">Pago mixto (varios tipos de cobro)</option>
+        </select>
+      </label>
+      <label class="flex min-h-10 cursor-pointer items-center gap-2 text-sm font-medium">
+        <input id="hv-solo-cashea" type="checkbox" class="h-4 w-4 accent-brand-600" />
+        Solo ventas Cashea
+      </label>
+      <p id="hv-filtros-error" class="hidden text-sm text-red-700 dark:text-red-300" role="alert"></p>
+      <div class="flex justify-end gap-2">
+        <button id="hv-filtros-cancelar" type="button" class={claseBotonSecundario}>Cancelar</button>
+        <button id="hv-filtros-aplicar" type="submit" class="rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800">Aplicar filtros</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="hv-del-dialogo" class="m-auto w-[min(94vw,30rem)] rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
     <div class="space-y-4 px-5 py-5 text-sm">
       <h2 class="text-base font-semibold text-red-600 dark:text-red-400">Eliminar ventas</h2>
@@ -178,8 +213,8 @@ const claseBotonSecundario =
     </div>
   </dialog>
 
-  <dialog id="hv-reset-dialogo" class="m-auto w-[min(94vw,30rem)] rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
-    <div class="space-y-4 px-5 py-5 text-sm">
+  <dialog id="hv-reset-dialogo" aria-labelledby="hv-reset-titulo" class="m-auto max-h-[90dvh] overflow-y-auto w-[min(94vw,30rem)] rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+    <form id="hv-reset-form" class="space-y-4 px-5 py-5 text-sm">
       <h2 id="hv-reset-titulo" class="text-base font-semibold text-red-600 dark:text-red-400">Resetear las ventas</h2>
       <p id="hv-reset-resumen" class="rounded-lg bg-slate-50 px-3 py-3 text-slate-700 dark:bg-slate-800 dark:text-slate-200">Calculando…</p>
       <ul class="oculto-con-teclado list-disc space-y-1 pl-5 text-xs text-slate-600 dark:text-slate-300">
@@ -192,23 +227,30 @@ const claseBotonSecundario =
         <label for="hv-reset-confirmar" class="block text-xs font-medium text-slate-600 dark:text-slate-300">Para confirmar, escribe <strong>RESETEAR</strong></label>
         <input id="hv-reset-confirmar" type="text" autocomplete="off" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 focus:border-red-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
       </div>
+      <div>
+        <label for="hv-reset-clave" class="block text-xs font-medium text-slate-600 dark:text-slate-300">Tu contraseña de administrador</label>
+        <input id="hv-reset-clave" type="password" autocomplete="current-password" maxlength="1024" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 focus:border-red-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
+      </div>
       <p id="hv-reset-error" role="alert" class="hidden rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-500/10 dark:text-red-300"></p>
       <div class="flex justify-end gap-2">
         <button id="hv-reset-cancelar" type="button" class="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">Cancelar</button>
-        <button id="hv-reset-ejecutar" type="button" disabled class="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50">Resetear ventas</button>
+        <button id="hv-reset-ejecutar" type="submit" disabled class="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50">Resetear ventas</button>
       </div>
-    </div>
+    </form>
   </dialog>
+  <EditarPrecioVenta />
 </DashboardLayout>
 
 <script>
   import * as inventoryService from '../lib/inventoryService';
   import { esGerencia, esGlobal, obtenerSesionActual } from '../lib/auth';
+  import { modoServidor } from '../lib/modo';
+  import type { ResultadoCorreccionPrecio } from '../types/correccionPrecioVenta';
   import { formatearBolivares, formatearFecha, formatearMoneda } from '../utils/format';
   import { esClienteSinDatos } from '../utils/clienteSinDatos';
   import { descargarCSV } from '../utils/csv';
   import { animarLista, contarHasta } from '../utils/animaciones';
-import { alCambiarDatos } from '../lib/realtime';
+  import { alCambiarDatos } from '../lib/realtime';
   import { calcularRango, type RangoPreestablecido } from '../utils/dateRange';
   import { bsDeMas, esMetodoBolivares, etiquetaMetodoPago, pagosDeVenta } from '../utils/pagos';
   import { resumirPorMetodo } from '../utils/ventasResumen';
@@ -220,11 +262,15 @@ import { alCambiarDatos } from '../lib/realtime';
   const POR_PAGINA = 25;
 
   let ventas: VentaRegistrada[] = []; // ya filtradas por rango de fechas
+  let ventaQr: VentaRegistrada | null = null;
+  let devolucionesQr: Devolucion[] = [];
+  let solicitudQr = 0;
   let devolucionesPorVenta = new Map<string, Devolucion[]>();
   let rangoActual: RangoPreestablecido = 'mes';
   // Gerencia (administrador y encargado): ven las ventas de todo su alcance, devuelven productos y exportan.
   // Vendedor y técnico: solo las ventas que registraron ellos.
   let esAdministrador = false;
+  let puedeEditarPrecio = false;
   let verLocal = false; // vista "Todos los locales": se indica el local de cada venta
   let nombresLocales = new Map<string, string>();
   let nombreSesion = '';
@@ -240,14 +286,24 @@ import { alCambiarDatos } from '../lib/realtime';
   const filas = $<HTMLTableSectionElement>('hv-filas');
   const buscador = $<HTMLInputElement>('hv-buscador');
   const selectMetodo = $<HTMLSelectElement>('hv-metodo');
+  const filtroCashea = $<HTMLInputElement>('hv-solo-cashea');
   const botonesRango = Array.from(document.querySelectorAll<HTMLButtonElement>('.hv-rango'));
   const contenedorPersonalizado = $('hv-personalizado');
   const inputDesde = $<HTMLInputElement>('hv-desde');
   const inputHasta = $<HTMLInputElement>('hv-hasta');
 
+  const dialogoFiltros = $<HTMLDialogElement>('hv-filtros-dialogo');
+  let rangoBorrador: RangoPreestablecido = rangoActual;
+  let fechasAplicadas = { desde: '', hasta: '' };
+  let metodoAplicado = '';
+  let soloCashea = false;
+  const etiquetasRango: Record<RangoPreestablecido, string> = { hoy:'Hoy', semana:'Esta semana', mes:'Este mes', personalizado:'Personalizado' };
+  const acciones = $<HTMLDetailsElement>('hv-acciones');
+
   function marcarBotonActivo() {
     for (const boton of botonesRango) {
-      const activo = boton.dataset.rango === rangoActual;
+      const activo = boton.dataset.rango === rangoBorrador;
+      boton.setAttribute('aria-pressed', String(activo));
       boton.classList.toggle('bg-brand-600', activo);
       boton.classList.toggle('text-white', activo);
       boton.classList.toggle('border-brand-600', activo);
@@ -258,14 +314,17 @@ import { alCambiarDatos } from '../lib/realtime';
 
   // --- Filtros en pantalla ------------------------------------------------------
   function filtrar(): VentaRegistrada[] {
+    if (ventaQr) return [ventaQr];
     const q = normalizarTexto(buscador.value.trim());
     const tokens = q ? q.split(/\s+/) : [];
-    const metodo = selectMetodo.value;
+    const metodo = metodoAplicado;
     return ventas.filter((v) => {
+      if (soloCashea && !v.cashea) return false;
       if (metodo === 'MIXTO' ? v.metodo_pago !== 'MIXTO' : metodo && !pagosDeVenta(v).some((p) => p.metodo === metodo)) return false;
       if (tokens.length === 0) return true;
+      const productos = v.items.flatMap((item) => [item.nombre, ...(item.unidades ?? [])]).join(' ');
       const texto = normalizarTexto(
-        `${v.folio} ${String(v.folio).padStart(4, "0")} ${v.cliente_nombre} ${v.cliente_cedula} ${v.cliente_cedula.replace(/\D/g, '')} ${v.cliente_telefono} ${v.cliente_telefono.replace(/\D/g, '')}`
+        `${v.folio} ${String(v.folio).padStart(4, "0")} ${v.cliente_nombre} ${v.cliente_cedula} ${v.cliente_cedula.replace(/\D/g, '')} ${v.cliente_telefono} ${v.cliente_telefono.replace(/\D/g, '')} ${productos} ${v.cashea?.orden ?? ''}`
       );
       return tokens.every((t) => texto.includes(t));
     });
@@ -288,7 +347,7 @@ import { alCambiarDatos } from '../lib/realtime';
   }
 
   function botonDevolver(v: VentaRegistrada): string {
-    if (!v.folio) return '<span class="text-[11px] text-slate-400">Sincronizando…</span>';
+    if (!v.folio) return '';
     if (!quedaPorDevolver(v)) return '<span class="text-[11px] text-slate-400">Totalmente devuelta</span>';
     return `<button type="button" data-devolver-venta="${v.id}" class="whitespace-nowrap rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-orange-700 hover:bg-orange-50 dark:border-slate-700 dark:text-orange-300 dark:hover:bg-slate-800">Devolución / cambio</button>`;
   }
@@ -298,14 +357,18 @@ import { alCambiarDatos } from '../lib/realtime';
     const dinero =
       d.reembolso
         ? `Reembolso: ${d.reembolso.monto_bs != null ? formatearBolivares(d.reembolso.monto_bs) : formatearMoneda(d.reembolso.monto_usd)} (${escaparHtml(etiquetaMetodoPago(d.reembolso.metodo))})`
-        : d.diferencia > 0.01
+        : d.diferencia > (d.cashea_ajuste ? 0 : 0.01)
           ? `Cliente pagó ${formatearMoneda(d.diferencia)} de diferencia`
-          : 'Sin diferencia de precio';
+          : d.cashea_ajuste && d.diferencia < 0
+            ? 'Sin reembolso en caja'
+            : 'Sin diferencia de precio';
     return `
       <div class="mt-2 rounded-lg border border-orange-200 bg-orange-50/60 px-2.5 py-2 text-left text-[11px] text-slate-700 dark:border-orange-500/30 dark:bg-orange-500/5 dark:text-slate-300">
         <p class="font-semibold text-orange-700 dark:text-orange-300">Devolución #${String(d.folio).padStart(4, '0')} · ${escaparHtml(formatearFecha(d.fecha))}</p>
         <p>Devolvió: ${lineas(d.items_devueltos)}</p>
         ${d.items_nuevos.length ? `<p>A cambio: ${lineas(d.items_nuevos)}</p>` : ''}
+        ${d.cashea_ajuste ? `<p class="break-words">Ajuste Cashea · ${escaparHtml(d.cashea_ajuste)}</p>` : ''}
+        ${d.cashea_ajuste && d.diferencia < 0 ? `<p>Diferencia a favor del cliente ${formatearMoneda(-d.diferencia)}</p>` : ''}
         <p>${dinero} · Motivo: ${escaparHtml(d.motivo)}</p>
       </div>`;
   }
@@ -337,7 +400,6 @@ import { alCambiarDatos } from '../lib/realtime';
   }
 
   function filaHtml(v: VentaRegistrada): string {
-    const unidades = v.items.reduce((suma, i) => suma + i.cantidad, 0);
     const pagos = pagosDeVenta(v);
     const devs = devolucionesDe(v);
     const detalle = v.items
@@ -347,7 +409,7 @@ import { alCambiarDatos } from '../lib/realtime';
       .join('');
     const folio = v.folio
       ? `#${String(v.folio).padStart(4, '0')}${devs.length ? ' <span class="ml-1 rounded-full bg-orange-100 px-2 py-0.5 align-middle text-[10px] font-semibold text-orange-700 dark:bg-orange-500/10 dark:text-orange-300">Devolución</span>' : ''}`
-      : '<span class="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-500/10 dark:text-amber-400">Pendiente de sincronizar</span>';
+      : `<span class="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-500/10 dark:text-amber-400">${v.errorSincronizacion ? 'Requiere revisión' : 'Pendiente de sincronizar'}</span>`;
 
     return `
       <tr class="align-top text-slate-700 transition-colors hover:bg-slate-50/80 dark:text-slate-300 dark:hover:bg-slate-800/40 ${modoSeleccion && seleccion.has(v.id) ? 'bg-red-50/70 dark:bg-red-500/10' : ''}">
@@ -358,6 +420,7 @@ import { alCambiarDatos } from '../lib/realtime';
               : ''
           }
           <p class="font-semibold text-slate-900 dark:text-white">${folio}</p>
+          ${v.errorSincronizacion ? `<p class="mt-1 text-[11px] text-red-700 dark:text-red-300">${escaparHtml(v.errorSincronizacion)}</p>` : ''}
           <p class="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">${escaparHtml(formatearFecha(v.fecha))}</p>
           ${verLocal ? `<p class="mt-0.5 text-[11px] font-medium text-brand-700 dark:text-brand-300">${escaparHtml(nombresLocales.get(v.local_id) ?? 'Local')}</p>` : ''}
         </td>
@@ -372,7 +435,9 @@ import { alCambiarDatos } from '../lib/realtime';
           </div>
         </td>
         <td data-label="Tipo de cobro" class="px-4 py-3">
-          <span class="inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${estiloMetodo(v.metodo_pago)}">${escaparHtml(etiquetaMetodoPago(v.metodo_pago))}</span>
+          ${v.cashea ? `<p class="mb-1 text-xs font-semibold text-violet-700 dark:text-violet-300">Venta Cashea</p>` : ''}
+          <span class="inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${estiloMetodo(v.metodo_pago)}">${v.cashea ? 'Inicial · ' : ''}${escaparHtml(etiquetaMetodoPago(v.metodo_pago))}</span>
+          ${v.cashea ? `<p class="mt-1 break-all text-[11px] text-slate-500 dark:text-slate-400">Orden ${escaparHtml(v.cashea.orden)}</p>` : ''}
           ${v.vuelto ? `<p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Vuelto: ${v.vuelto.monto_bs != null ? formatearBolivares(v.vuelto.monto_bs) : formatearMoneda(v.vuelto.monto_usd)} (${escaparHtml(etiquetaMetodoPago(v.vuelto.metodo))})</p>` : ''}
           ${esAdministrador && v.comprobante_path ? `<a href="${hrefComprobante(v.comprobante_path)}" target="_blank" rel="noopener" data-comprobante="${escaparHtml(v.comprobante_path.startsWith('data:') ? 'local' : 'servidor')}" data-ruta-comprobante="${escaparHtml(v.id)}" class="mt-1.5 inline-block text-[11px] font-semibold text-brand-700 hover:underline dark:text-brand-300">Ver comprobante</a>` : ''}
           ${v.referencia_pago_movil ? `<p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Ref. pago móvil: <span class="font-mono font-semibold text-slate-700 dark:text-slate-200">${escaparHtml(v.referencia_pago_movil)}</span></p>` : ''}
@@ -386,18 +451,14 @@ import { alCambiarDatos } from '../lib/realtime';
           ${pagos.length > 1 ? `<ul class="mt-1.5 space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">${pagos.map((p) => `<li class="flex justify-between gap-3"><span>${escaparHtml(etiquetaMetodoPago(p.metodo))}</span><span class="shrink-0 tabular-nums">${p.monto_bs != null ? formatearBolivares(p.monto_bs) : formatearMoneda(p.monto_usd)}</span></li>`).join('')}</ul>` : ''}
         </td>
         <td data-label="Productos" class="px-4 py-3">
-          <details class="group text-left">
-            <summary class="cursor-pointer list-none text-xs font-semibold text-brand-700 hover:underline dark:text-brand-300">
-              ${v.items.length} producto${v.items.length === 1 ? '' : 's'} · ${unidades} u. <span class="text-slate-400 group-open:hidden">(ver)</span><span class="hidden text-slate-400 group-open:inline">(ocultar)</span>
-            </summary>
-            <ul class="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-400">${detalle}</ul>
-          </details>
+          <ul class="min-w-0 space-y-1 text-left text-xs text-slate-700 dark:text-slate-300">${detalle}</ul>
           ${devs.map(htmlDevolucion).join('')}
         </td>
         <td data-label="Total" class="px-4 py-3 text-right">
           <span class="inline-block text-right">
             <span class="block font-semibold tabular-nums text-slate-900 dark:text-white">${formatearMoneda(v.total)}</span>
-            ${v.total_bs != null ? `<span class="block whitespace-nowrap text-[11px] font-medium tabular-nums text-slate-500 dark:text-slate-400">${formatearBolivares(v.total_bs)}</span>` : ''}
+            ${v.cashea ? `<span class="mt-1 block text-[11px] text-slate-600 dark:text-slate-300">Inicial ${formatearMoneda(v.cashea.inicial_usd)}</span><span class="block text-[11px] text-slate-600 dark:text-slate-300">Financiado ${formatearMoneda(v.cashea.financiado_usd)}</span>` : ''}
+            ${v.total_bs != null ? `<span class="block whitespace-nowrap text-[11px] font-medium tabular-nums text-slate-500 dark:text-slate-400">${v.cashea ? 'Cobrado en ' : ''}${formatearBolivares(v.total_bs)}</span>` : ''}
             ${v.tasa_cambio ? `<span class="block whitespace-nowrap text-[11px] text-slate-400 dark:text-slate-500">Tasa ${formatearBolivares(v.tasa_cambio)}</span>` : ''}
             ${
               v.promotor_nombre || (v.comision ?? 0) > 0
@@ -409,11 +470,16 @@ import { alCambiarDatos } from '../lib/realtime';
           </span>
         </td>
         ${esAdministrador ? `<td data-label="Vendedor" class="px-5 py-3 text-xs text-slate-500 dark:text-slate-400">${escaparHtml(v.vendedor_nombre ?? '—')}</td>` : ''}
-        ${esAdministrador ? `<td class="px-4 py-3 text-right">${botonDevolver(v)}</td>` : ''}
+        ${esAdministrador ? `<td class="px-4 py-3 text-right">
+          ${puedeEditarPrecio && v.folio && !v.cashea ? `<button type="button" data-editar-precio="${escaparHtml(v.id)}" class="mb-2 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:border-slate-700 dark:text-brand-300 dark:hover:bg-slate-800">Editar precios</button>` : ''}
+          ${botonDevolver(v)}
+        </td>` : ''}
       </tr>`;
   }
 
-  const devolucionesDe = (v: VentaRegistrada): Devolucion[] => devolucionesPorVenta.get(v.id) ?? [];
+  const devolucionesDe = (v: VentaRegistrada): Devolucion[] => ventaQr?.id === v.id
+    ? devolucionesQr
+    : devolucionesPorVenta.get(v.id) ?? [];
 
   function pintarResumen(lista: VentaRegistrada[]) {
     const devoluciones = lista.flatMap(devolucionesDe);
@@ -490,12 +556,54 @@ import { alCambiarDatos } from '../lib/realtime';
     pintar();
   }
 
+  function limpiarBusquedaQr() {
+    solicitudQr++;
+    ventaQr = null;
+    devolucionesQr = [];
+    $('hv-qr-estado').textContent = '';
+    $('hv-qr-resultado').classList.remove('flex');
+    $('hv-qr-resultado').classList.add('hidden');
+    $('hv-filtro-resumen').classList.remove('hidden');
+    $('hv-qr-limpiar').classList.add('hidden');
+    $<HTMLButtonElement>('hv-seleccionar').disabled = false;
+  }
+
+  async function buscarPorQr(codigo: string) {
+    limpiarBusquedaQr();
+    const solicitud = solicitudQr;
+    const estado = $('hv-qr-estado');
+    estado.textContent = 'Buscando la venta de esta pieza…';
+    $('hv-qr-resultado').classList.replace('hidden', 'flex');
+    pintar();
+    try {
+      const encontrada = await inventoryService.buscarVentaPorUnidad(codigo);
+      if (solicitud !== solicitudQr) return;
+      if (!encontrada) {
+        estado.textContent = 'No se encontró una venta para esta pieza en el historial al que tienes acceso.';
+        return;
+      }
+      const devoluciones = await inventoryService.listarDevoluciones({ ventaId: encontrada.id, localId: encontrada.local_id }).catch(() => []);
+      if (solicitud !== solicitudQr) return;
+      ventaQr = encontrada;
+      devolucionesQr = devoluciones;
+      pagina = 1;
+      alternarModoSeleccion(false);
+      $<HTMLButtonElement>('hv-seleccionar').disabled = true;
+      estado.textContent = `Venta #${String(encontrada.folio).padStart(4, '0')} · Encontrada por QR`;
+      $('hv-filtro-resumen').classList.add('hidden');
+      $('hv-qr-limpiar').classList.remove('hidden');
+      filas.scrollIntoView({ block: 'start' });
+    } catch (err) {
+      if (solicitud === solicitudQr) estado.textContent = err instanceof Error ? err.message : 'No se pudo buscar la venta.';
+    }
+  }
+
   // --- Carga por rango de fechas -----------------------------------------------------
   async function cargar(enVivo = false) {
     marcarBotonActivo();
     const rango =
       rangoActual === 'personalizado'
-        ? calcularRango('personalizado', { desde: inputDesde.value, hasta: inputHasta.value })
+        ? calcularRango('personalizado', fechasAplicadas)
         : calcularRango(rangoActual);
 
     const miCarga = ++cargaId;
@@ -536,24 +644,76 @@ import { alCambiarDatos } from '../lib/realtime';
     pintar();
   }
 
+  function pintarFiltros() {
+    marcarBotonActivo();
+    contenedorPersonalizado.classList.toggle('grid', rangoBorrador === 'personalizado');
+    contenedorPersonalizado.classList.toggle('hidden', rangoBorrador !== 'personalizado');
+  }
+
+  $('hv-filtrar').addEventListener('click', () => {
+    acciones.open = false;
+    rangoBorrador = rangoActual;
+    inputDesde.value = fechasAplicadas.desde;
+    inputHasta.value = fechasAplicadas.hasta;
+    selectMetodo.value = metodoAplicado;
+    filtroCashea.checked = soloCashea;
+    $('hv-filtros-error').classList.add('hidden');
+    pintarFiltros();
+    dialogoFiltros.showModal();
+  });
   for (const boton of botonesRango) {
     boton.addEventListener('click', () => {
-      rangoActual = boton.dataset.rango as RangoPreestablecido;
-      contenedorPersonalizado.classList.toggle('flex', rangoActual === 'personalizado');
-      contenedorPersonalizado.classList.toggle('hidden', rangoActual !== 'personalizado');
-      cargar();
+      rangoBorrador = boton.dataset.rango as RangoPreestablecido;
+      $('hv-filtros-error').classList.add('hidden');
+      pintarFiltros();
     });
   }
-  inputDesde.addEventListener('change', () => rangoActual === 'personalizado' && cargar());
-  inputHasta.addEventListener('change', () => rangoActual === 'personalizado' && cargar());
-
+  $('hv-filtros-cancelar').addEventListener('click', () => dialogoFiltros.close());
+  $('hv-filtros-form').addEventListener('submit', (evento) => {
+    evento.preventDefault();
+    const desde = inputDesde.value;
+    const hasta = inputHasta.value;
+    if (rangoBorrador === 'personalizado' && desde && hasta && desde > hasta) {
+      const error = $('hv-filtros-error');
+      error.textContent = 'La fecha de inicio debe ser anterior o igual a la fecha final.';
+      error.classList.remove('hidden');
+      return;
+    }
+    const cambioDeFechas = rangoActual !== rangoBorrador
+      || (rangoBorrador === 'personalizado' && (desde !== fechasAplicadas.desde || hasta !== fechasAplicadas.hasta));
+    rangoActual = rangoBorrador;
+    fechasAplicadas = { desde, hasta };
+    metodoAplicado = selectMetodo.value;
+    soloCashea = filtroCashea.checked;
+    $('hv-filtro-resumen').textContent = etiquetasRango[rangoActual]
+      + (rangoActual === 'personalizado' && (desde || hasta) ? ' · ' + (desde || 'Inicio del mes') + ' a ' + (hasta || 'Hoy') : '')
+      + (metodoAplicado ? ' · ' + selectMetodo.selectedOptions[0].textContent : '')
+      + (soloCashea ? ' · Solo Cashea' : '');
+    dialogoFiltros.close();
+    limpiarBusquedaQr();
+    pagina = 1;
+    if (cambioDeFechas) void cargar();
+    else pintar();
+  });
+  acciones.addEventListener('click', (e) => {
+    if (e.target instanceof HTMLButtonElement) acciones.open = false;
+  });
+  document.addEventListener('click', (e) => {
+    if (e.target instanceof Node && !acciones.contains(e.target)) acciones.open = false;
+  });
   buscador.addEventListener('input', () => {
+    limpiarBusquedaQr();
     pagina = 1;
     pintar();
   });
-  selectMetodo.addEventListener('change', () => {
-    pagina = 1;
+  $('hv-qr-limpiar').addEventListener('click', () => {
+    limpiarBusquedaQr();
     pintar();
+    buscador.focus();
+  });
+  window.addEventListener('easystem:codigo-escaneado', (e) => {
+    const codigo = (e as CustomEvent<{ codigo: string }>).detail?.codigo;
+    if (codigo) void buscarPorQr(codigo);
   });
   $('hv-anterior').addEventListener('click', () => {
     pagina--;
@@ -568,14 +728,30 @@ import { alCambiarDatos } from '../lib/realtime';
     const enlace = (e.target as HTMLElement).closest<HTMLElement>('[data-comprobante="local"]');
     if (enlace) {
       e.preventDefault();
-      const captura = ventas.find((v) => v.id === enlace.dataset.rutaComprobante)?.comprobante_path;
+      const captura = filtrar().find((v) => v.id === enlace.dataset.rutaComprobante)?.comprobante_path;
       if (captura) abrirImagenLocal(captura);
       return;
     }
+    const editar = (e.target as HTMLElement).closest<HTMLElement>('[data-editar-precio]')?.dataset.editarPrecio;
+    if (editar && puedeEditarPrecio) {
+      const venta = ventaQr?.id === editar ? ventaQr : ventas.find(v => v.id === editar);
+      if (venta) window.dispatchEvent(new CustomEvent('easystem:abrir-correccion-precio', { detail: venta }));
+      return;
+    }
     const id = (e.target as HTMLElement).closest<HTMLElement>('[data-devolver-venta]')?.dataset.devolverVenta;
-    const venta = ventas.find((v) => v.id === id);
+    const venta = ventaQr?.id === id ? ventaQr : ventas.find((v) => v.id === id);
     if (venta) window.dispatchEvent(new CustomEvent('easystem:abrir-devolucion', { detail: { venta } }));
   });
+
+  window.addEventListener('easystem:precio-venta-corregido', ((e: CustomEvent<{ id: string; cambios: ResultadoCorreccionPrecio }>) => {
+    const { id, cambios } = e.detail;
+    ventas = ventas.map(venta => venta.id === id ? { ...venta, ...cambios } : venta);
+    if (ventaQr?.id === id) ventaQr = { ...ventaQr, ...cambios };
+    const aviso = $('hv-aviso-exito');
+    aviso.textContent = 'Precio de la venta corregido.';
+    aviso.classList.remove('hidden');
+    pintar();
+  }) as EventListener);
 
   filas.addEventListener('change', (e) => {
     const casilla = (e.target as HTMLElement).closest<HTMLInputElement>('[data-sel-venta]');
@@ -661,11 +837,21 @@ import { alCambiarDatos } from '../lib/realtime';
   });
 
   // Se registró una devolución o cambio: recarga y avisa
+  window.addEventListener('easystem:ventas-sincronizadas', () => void cargar(true));
+  window.addEventListener('easystem:conexion-cambio', () => void cargar(true));
   window.addEventListener('easystem:ventas-cambiaron', ((e: CustomEvent<{ folio: number; ventaFolio: number }>) => {
     const aviso = $('hv-aviso-exito');
     aviso.textContent = `✓ Devolución #${String(e.detail.folio).padStart(4, '0')} registrada sobre la venta #${String(e.detail.ventaFolio).padStart(4, '0')}. El inventario ya se actualizó.`;
     aviso.classList.remove('hidden');
     setTimeout(() => aviso.classList.add('hidden'), 8000);
+    if (ventaQr?.folio === e.detail.ventaFolio) {
+      const actual = ventaQr;
+      void inventoryService.listarDevoluciones({ ventaId: actual.id, localId: actual.local_id }).then((devoluciones) => {
+        if (ventaQr?.id !== actual.id) return;
+        devolucionesQr = devoluciones;
+        pintar();
+      }).catch(() => {});
+    }
     void cargar();
   }) as EventListener);
 
@@ -700,15 +886,24 @@ import { alCambiarDatos } from '../lib/realtime';
   // --- Resetear las ventas (solo el administrador) ---
   const dialogoReset = $<HTMLDialogElement>('hv-reset-dialogo');
   const confirmarReset = $<HTMLInputElement>('hv-reset-confirmar');
+  const claveReset = $<HTMLInputElement>('hv-reset-clave');
   const ejecutarReset = $<HTMLButtonElement>('hv-reset-ejecutar');
   const errorReset = $('hv-reset-error');
   const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
 
   // El reseteo es de UN solo local: el que está elegido en el selector del encabezado (en «Todos los locales» no se permite)
   let localReset: { id: string; nombre: string } | null = null;
+  let listoReset = false;
+  let procesandoReset = false;
+
+  function actualizarReset() {
+    ejecutarReset.disabled = procesandoReset || !listoReset || confirmarReset.value.trim() !== 'RESETEAR' || !claveReset.value;
+  }
 
   $('hv-resetear').addEventListener('click', async () => {
     confirmarReset.value = '';
+    claveReset.value = '';
+    listoReset = false;
     ejecutarReset.disabled = true;
     errorReset.classList.add('hidden');
     $('hv-reset-resumen').textContent = 'Calculando…';
@@ -727,6 +922,9 @@ import { alCambiarDatos } from '../lib/realtime';
       $('hv-reset-titulo').textContent = `Resetear las ventas de ${localReset.nombre}`;
       $('hv-reset-local').textContent = localReset.nombre;
       const r = await inventoryService.resetearVentas({ localId: id, simular: true });
+      if (!dialogoReset.open) return;
+      listoReset = r.ventas > 0 || r.devoluciones > 0;
+      actualizarReset();
       $('hv-reset-resumen').textContent =
         r.ventas === 0 && r.devoluciones === 0
           ? `No hay ventas que resetear en ${localReset.nombre}.`
@@ -737,17 +935,23 @@ import { alCambiarDatos } from '../lib/realtime';
       errorReset.classList.remove('hidden');
     }
   });
-  confirmarReset.addEventListener('input', () => {
-    ejecutarReset.disabled = !localReset || confirmarReset.value.trim().toUpperCase() !== 'RESETEAR';
-  });
-  $('hv-reset-cancelar').addEventListener('click', () => dialogoReset.close());
-  ejecutarReset.addEventListener('click', async () => {
-    if (confirmarReset.value.trim().toUpperCase() !== 'RESETEAR' || !localReset) return;
+  confirmarReset.addEventListener('input', actualizarReset);
+  claveReset.addEventListener('input', actualizarReset);
+  dialogoReset.addEventListener('cancel', (evento) => { if (procesandoReset) evento.preventDefault(); });
+  dialogoReset.addEventListener('close', () => { claveReset.value = ''; });
+  $('hv-reset-cancelar').addEventListener('click', () => { if (!procesandoReset) dialogoReset.close(); });
+  $('hv-reset-form').addEventListener('submit', async (evento) => {
+    evento.preventDefault();
+    actualizarReset();
+    if (ejecutarReset.disabled || !localReset) return;
+    procesandoReset = true;
     ejecutarReset.disabled = true;
     ejecutarReset.textContent = 'Reseteando…';
     errorReset.classList.add('hidden');
     try {
-      const r = await inventoryService.resetearVentas({ localId: localReset.id });
+      const r = await inventoryService.resetearVentas({
+        localId: localReset.id, confirmacion: confirmarReset.value.trim(), clave: claveReset.value,
+      });
       dialogoReset.close();
       const aviso = $('hv-aviso-exito');
       aviso.textContent = `Listo (${localReset.nombre}): se borraron ${plural(r.ventas, 'venta', 'ventas')} y ${plural(r.devoluciones, 'devolución', 'devoluciones')}; volvieron al stock ${plural(r.piezas, 'pieza', 'piezas')}.`;
@@ -755,16 +959,20 @@ import { alCambiarDatos } from '../lib/realtime';
       setTimeout(() => aviso.classList.add('hidden'), 10000);
       void cargar();
     } catch (err) {
-      errorReset.textContent = `${err instanceof Error ? err.message : 'No se pudo resetear.'} Puedes volver a intentarlo: solo repone lo que falte.`;
+      errorReset.textContent = err instanceof Error ? err.message : 'No se pudo resetear.';
       errorReset.classList.remove('hidden');
-      ejecutarReset.disabled = false;
+      claveReset.value = '';
+      claveReset.focus();
     } finally {
+      procesandoReset = false;
+      actualizarReset();
       ejecutarReset.textContent = 'Resetear ventas';
     }
   });
 
   obtenerSesionActual().then((sesion) => {
     esAdministrador = esGerencia(sesion?.rol);
+    puedeEditarPrecio = modoServidor && sesion?.rol === 'administrador';
     $('hv-resetear').classList.toggle('hidden', sesion?.rol !== 'administrador');
     puedeEliminar = esGlobal(sesion?.rol);
     $('hv-seleccionar').classList.toggle('hidden', !puedeEliminar);
@@ -775,6 +983,7 @@ import { alCambiarDatos } from '../lib/realtime';
     });
     for (const id of ['hv-th-vendedor', 'hv-col-vendedor', 'hv-th-acciones', 'hv-col-acciones']) $(id).classList.toggle('hidden', !esAdministrador);
     $('hv-exportar').classList.toggle('hidden', !esAdministrador);
+    acciones.classList.toggle('hidden', !esAdministrador && !puedeEliminar);
     $('hv-aviso-vendedor').classList.toggle('hidden', esAdministrador);
     cargar();
     // Otro dispositivo registró una venta o una devolución: la lista y el resumen se actualizan solos

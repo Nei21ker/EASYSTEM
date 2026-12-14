@@ -1,0 +1,205 @@
+---
+const secundario = 'rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800';
+---
+<div id="dt-busqueda">
+  <p id="dt-busqueda-estado" role="status" class="hidden mt-2 text-sm text-slate-600 dark:text-slate-300"></p>
+  <ul id="dt-resultados" class="hidden mt-2 max-h-60 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800"></ul>
+  <button id="dt-reintentar-busqueda" type="button" class={secundario + ' mt-2 hidden'}>Volver a buscar</button>
+</div>
+<dialog id="dt-manual" aria-labelledby="dt-titulo" class="dialogo-sobre-teclado m-auto w-[min(94vw,34rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+  <div class="flex max-h-[88dvh] flex-col">
+    <header class="shrink-0 border-b border-slate-200 p-4 dark:border-slate-700">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h2 id="dt-titulo" class="font-semibold">Elegir piezas para trasladar</h2>
+          <p id="dt-origen" class="mt-1 text-xs text-slate-500 dark:text-slate-400"></p>
+        </div>
+        <button id="dt-cerrar" type="button" class={secundario}>Cerrar</button>
+      </div>
+      <h3 id="dt-producto-nombre" class="mt-3 break-words text-sm font-semibold"></h3>
+    </header>
+    <div class="min-h-0 flex-1 overflow-y-auto px-4">
+      <p id="dt-estado" role="status" class="hidden py-3 text-sm text-slate-600 dark:text-slate-300"></p>
+      <ul id="dt-unidades" class="divide-y divide-slate-100 dark:divide-slate-800"></ul>
+      <button id="dt-mas" type="button" class={secundario + ' my-3 hidden'}>Mostrar más códigos</button>
+      <button id="dt-reintentar" type="button" class={secundario + ' my-3 hidden'}>Volver a consultar</button>
+    </div>
+    <footer id="dt-pie" class="shrink-0 border-t border-slate-200 p-4 dark:border-slate-700">
+      <button id="dt-agregar" type="button" disabled class="w-full rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-40">Agregar a la lista</button>
+    </footer>
+  </div>
+</dialog>
+
+<script>
+  import { listarProductos, listarUnidades } from '../../lib/inventoryService';
+  import { esPorCantidad } from '../../utils/controlPorCantidad';
+  import { escaparHtml, normalizarTexto } from '../../utils/productosUI';
+  import type { ProductoConRelaciones, UnidadProducto } from '../../types/database.types';
+
+  type Apertura = {
+    origenId: string;
+    origenNombre: string;
+    codigosCargados: () => ReadonlySet<string>;
+    agregar: (piezas: UnidadProducto[], nombre: string) => boolean;
+  };
+
+  const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+  const dialogo = $<HTMLDialogElement>('dt-manual');
+  const campo = $<HTMLInputElement>('ds-codigo');
+  const botonMas = $<HTMLButtonElement>('dt-mas');
+  const botonAgregar = $<HTMLButtonElement>('dt-agregar');
+  const TAMANO_PAGINA = 50;
+  let apertura: Apertura | null = null;
+  let origenCatalogo = '';
+  let solicitudCatalogo: Promise<ProductoConRelaciones[]> | undefined;
+  let turnoBusqueda = 0;
+  let coincidencias: ProductoConRelaciones[] = [];
+  let producto: ProductoConRelaciones | null = null;
+  let unidades: UnidadProducto[] = [];
+  let cursor = '';
+  let siguiente = false;
+  let carga = 0;
+  const marcadas = new Set<string>();
+
+  function estado(mensaje = '') {
+    $('dt-estado').textContent = mensaje;
+    $('dt-estado').classList.toggle('hidden', !mensaje);
+  }
+
+  function estadoBusqueda(mensaje = '') {
+    $('dt-busqueda-estado').textContent = mensaje;
+    $('dt-busqueda-estado').classList.toggle('hidden', !mensaje);
+  }
+
+  async function buscar() {
+    if (!apertura) return;
+    const turno = ++turnoBusqueda;
+    const { origenId } = apertura;
+    const palabras = normalizarTexto(campo.value).trim().split(/\s+/).filter(Boolean);
+    coincidencias = [];
+    const resultados = $('dt-resultados');
+    resultados.innerHTML = '';
+    resultados.classList.add('hidden');
+    $('dt-reintentar-busqueda').classList.add('hidden');
+    estadoBusqueda();
+    if (origenCatalogo !== origenId) {
+      origenCatalogo = origenId;
+      solicitudCatalogo = undefined;
+    }
+    if (!palabras.length) {
+      solicitudCatalogo = undefined;
+      return;
+    }
+    estadoBusqueda('Buscando productos…');
+    const solicitud = solicitudCatalogo ??= listarProductos({ localId: origenId });
+    try {
+      const catalogo = await solicitud;
+      if (turno !== turnoBusqueda) return;
+      coincidencias = catalogo.filter((p) => {
+        if (p.stock_actual <= 0 || esPorCantidad(p)) return false;
+        const texto = normalizarTexto(p.nombre + ' ' + (p.referencia ?? ''));
+        return palabras.every((palabra) => texto.includes(palabra));
+      });
+      resultados.innerHTML = coincidencias.slice(0, 30).map((p) => `<li>
+        <button data-dt-producto="${escaparHtml(p.id)}" type="button" class="flex w-full items-center justify-between gap-2 py-3 text-left hover:text-brand-700 dark:hover:text-brand-300">
+          <span class="min-w-0 break-words text-sm font-semibold">${escaparHtml(p.nombre)}${p.referencia ? `<span class="block text-xs font-normal text-slate-500">${escaparHtml(p.referencia)}</span>` : ''}</span>
+          <span class="shrink-0 text-xs text-slate-500 dark:text-slate-400">${p.stock_actual} disponibles</span>
+        </button></li>`).join('');
+      resultados.classList.toggle('hidden', !coincidencias.length);
+      estadoBusqueda(!coincidencias.length ? 'Sin coincidencias con stock y etiquetas individuales en el local de origen.' : coincidencias.length > 30 ? 'Escribe más del nombre para acotar los resultados.' : '');
+    } catch {
+      if (solicitudCatalogo === solicitud) solicitudCatalogo = undefined;
+      if (turno !== turnoBusqueda) return;
+      estadoBusqueda('No se pudieron consultar los productos.');
+      $('dt-reintentar-busqueda').classList.remove('hidden');
+    }
+  }
+
+  function pintarUnidades() {
+    const cargadas = apertura?.codigosCargados();
+    $('dt-unidades').innerHTML = unidades.map((u) => {
+      const agregada = cargadas?.has(u.codigo);
+      return `<li><label class="flex items-center gap-3 py-3">
+        <input type="checkbox" data-dt-codigo="${escaparHtml(u.codigo)}" ${agregada ? 'checked disabled' : marcadas.has(u.codigo) ? 'checked' : ''} class="size-4 accent-brand-600" />
+        <span class="font-mono text-sm">${escaparHtml(u.codigo)}</span>${agregada ? '<span class="ml-auto text-xs text-slate-500">En la lista</span>' : ''}
+      </label></li>`;
+    }).join('');
+    botonMas.classList.toggle('hidden', !siguiente);
+  }
+
+  function pintarBoton() {
+    botonAgregar.disabled = !marcadas.size;
+    botonAgregar.textContent = marcadas.size ? `Agregar ${marcadas.size} a la lista` : 'Agregar a la lista';
+  }
+
+  async function cargarUnidades() {
+    if (!apertura || !producto) return;
+    const turno = ++carga;
+    const origenId = apertura.origenId;
+    const productoId = producto.id;
+    botonMas.disabled = true;
+    $('dt-reintentar').classList.add('hidden');
+    estado('Cargando códigos…');
+    try {
+      const filas = await listarUnidades({ localId: origenId, productoId, estado: 'DISPONIBLE', desdeCodigo: cursor, limite: TAMANO_PAGINA + 1 });
+      if (turno !== carga) return;
+      const visibles = filas.slice(0, TAMANO_PAGINA);
+      cursor = visibles.at(-1)?.codigo ?? cursor;
+      siguiente = filas.length > TAMANO_PAGINA;
+      unidades.push(...visibles);
+      estado(unidades.length ? '' : 'Ya no hay piezas disponibles de este producto en el local de origen.');
+      pintarUnidades();
+    } catch (error) {
+      if (turno !== carga) return;
+      estado(error instanceof Error ? error.message : 'No se pudieron consultar los códigos.');
+      $('dt-reintentar').classList.remove('hidden');
+    } finally {
+      if (turno === carga) botonMas.disabled = false;
+    }
+  }
+
+  function abrirUnidades(elegido: ProductoConRelaciones) {
+    if (!apertura || dialogo.open) return;
+    producto = elegido;
+    marcadas.clear();
+    unidades = [];
+    cursor = '';
+    siguiente = false;
+    $('dt-origen').textContent = 'Sale de ' + apertura.origenNombre;
+    $('dt-producto-nombre').textContent = elegido.nombre;
+    pintarUnidades();
+    pintarBoton();
+    dialogo.showModal();
+    void cargarUnidades();
+  }
+
+  window.addEventListener('easystem:elegir-piezas-traslado', (e) => {
+    const contexto = (e as CustomEvent<Apertura>).detail;
+    if (apertura?.origenId !== contexto.origenId && dialogo.open) dialogo.close();
+    apertura = contexto;
+    void buscar();
+  });
+  $('dt-cerrar').addEventListener('click', () => dialogo.close());
+  dialogo.addEventListener('close', () => { if (!dialogo.open) ++carga; });
+  $('dt-resultados').addEventListener('click', (e) => {
+    const id = (e.target as HTMLElement).closest<HTMLElement>('[data-dt-producto]')?.dataset.dtProducto;
+    const encontrado = coincidencias.find((p) => p.id === id);
+    if (encontrado) abrirUnidades(encontrado);
+  });
+  $('dt-unidades').addEventListener('change', (e) => {
+    const casilla = e.target as HTMLInputElement;
+    const codigo = casilla.dataset.dtCodigo;
+    if (!codigo) return;
+    if (casilla.checked) marcadas.add(codigo);
+    else marcadas.delete(codigo);
+    pintarBoton();
+  });
+  botonMas.addEventListener('click', () => void cargarUnidades());
+  $('dt-reintentar').addEventListener('click', () => void cargarUnidades());
+  $('dt-reintentar-busqueda').addEventListener('click', () => void buscar());
+  botonAgregar.addEventListener('click', () => {
+    if (!apertura || !producto || !marcadas.size) return;
+    if (apertura.agregar(unidades.filter((u) => marcadas.has(u.codigo)), producto.nombre)) dialogo.close();
+    else estado('La lista llegó al límite de piezas o cambió el local de origen.');
+  });
+</script>

@@ -5,7 +5,7 @@ import type { z } from 'zod';
 import { env } from 'cloudflare:workers';
 import { cargarSesion, type Sesion } from './authz';
 import type { Entorno } from './entorno';
-import { ErrorApi } from './errores';
+import { ErrorApi, baseDatosNoDisponible, esCuotaD1Agotada } from './errores';
 
 export interface Contexto {
   env: Entorno;
@@ -16,6 +16,7 @@ export interface Contexto {
 
 /** Convierte cualquier error en la respuesta JSON `{ error, codigo }`; los inesperados no filtran detalles internos. */
 export function respuestaError(err: unknown): Response {
+  if (esCuotaD1Agotada(err)) err = baseDatosNoDisponible();
   if (err instanceof ErrorApi) return Response.json({ error: err.message, codigo: err.codigo }, { status: err.status });
   console.error('[EASYSTEM] Error inesperado en la API:', err);
   return Response.json({ error: 'Ocurrió un error inesperado. Inténtalo de nuevo.', codigo: 'error_interno' }, { status: 500 });

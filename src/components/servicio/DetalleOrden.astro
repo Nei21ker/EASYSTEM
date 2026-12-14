@@ -485,7 +485,7 @@ const claseBotonSec =
     const sesion = await obtenerSesionActual();
     esTecnico = sesion?.rol === 'tecnico';
     puedeQuitar = esGerencia(sesion?.rol);
-    puedeCobrar = !!sesion && ['administrador', 'gerente', 'supervisor', 'encargado', 'vendedor'].includes(sesion.rol);
+    puedeCobrar = !!sesion && ['administrador', 'gerente', 'supervisor', 'utility', 'encargado', 'vendedor'].includes(sesion.rol);
     orden = o;
     try {
       const contexto = await inventoryService.obtenerContextoLocal();

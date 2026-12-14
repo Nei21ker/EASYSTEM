@@ -1,6 +1,6 @@
-// Promotores por local, modo demo (mismas reglas que tests/server/promotores-por-local.test.ts) y el filtro del selector.
+// Directorio compartido de promotores en modo demo y búsqueda del selector.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LOCAL_ACCESORIOS_ID, LOCAL_VIDRIOS_ID } from '../../src/lib/constantes-locales';
+import { LOCAL_ACCESORIOS_ID, LOCAL_CONTROLES_ID, LOCAL_VIDRIOS_ID } from '../../src/lib/constantes-locales';
 import { filtrarPromotores, partirCedula } from '../../src/utils/selectorPromotor';
 import type { Promotor } from '../../src/types/database.types';
 
@@ -37,19 +37,19 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe('demo: promotores por local', () => {
-  it('los de ejemplo cuentan como del Local Vidrios; uno nuevo queda en el local donde se registra', async () => {
+describe('demo: directorio compartido de promotores', () => {
+  it('reutiliza la misma ficha en Vidrios, Accesorios y Controles sin volver a registrarla', async () => {
     const vid = await cargarEn(LOCAL_VIDRIOS_ID);
-    const ejemplo = (await vid.listarPromotoresDelLocal()).map((p) => p.nombre);
-    expect(ejemplo).toContain('Pedro');
-    await vid.crearPromotor({ cedula: 'V-33333333', nombre: 'Rosa', apellido: 'Gil' });
-    expect((await vid.listarPromotoresDelLocal()).map((p) => p.nombre)).toContain('Rosa');
+    const datos = { cedula: 'V-33333333', nombre: 'Rosa', apellido: 'Gil' };
+    const rosa = await vid.crearPromotor(datos);
 
-    // En Accesorios (mismo navegador) no aparece ninguno de Vidrios
     const acc = await cargarEn(LOCAL_ACCESORIOS_ID);
-    expect(await acc.listarPromotoresDelLocal()).toEqual([]);
-    await acc.crearPromotor({ cedula: 'V-44444444', nombre: 'Tomás', apellido: 'Díaz' });
-    expect((await acc.listarPromotoresDelLocal()).map((p) => p.nombre)).toEqual(['Tomás']);
+    expect(await acc.listarPromotoresParaVenta()).toEqual(expect.arrayContaining([rosa, expect.objectContaining({ nombre: 'Pedro' })]));
+    await expect(acc.crearPromotor(datos)).rejects.toThrow(/ya hay un promotor/i);
+    const modificado = await acc.actualizarPromotor(rosa.id, { ...datos, telefono: '04141234567' });
+
+    const controles = await cargarEn(LOCAL_CONTROLES_ID);
+    expect((await controles.listarPromotoresParaVenta()).filter((p) => p.cedula === rosa.cedula)).toEqual([modificado]);
   });
 });
 

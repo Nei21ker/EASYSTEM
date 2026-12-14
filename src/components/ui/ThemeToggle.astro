@@ -1,32 +1,148 @@
 ---
-// Botón para alternar entre modo claro y oscuro. Sincroniza <html class="dark">
-// con el store persistente de tema (src/stores/theme.ts).
+import { COLORES_LOCAL, PALETA_LOCAL } from '../../types/apariencia';
+const opcion = 'flex items-center justify-center gap-2 rounded-lg border border-slate-200 p-2 text-sm font-medium aria-pressed:border-slate-600 aria-pressed:bg-slate-100 dark:border-slate-700 dark:aria-pressed:border-slate-300 dark:aria-pressed:bg-slate-800';
 ---
 
 <button
   id="theme-toggle"
   type="button"
-  aria-label="Cambiar tema"
+  aria-label="Apariencia"
+  title="Apariencia"
+  aria-haspopup="dialog"
+  aria-controls="apariencia"
   class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
 >
-  <svg data-icon="sun" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="hidden h-5 w-5 dark:block">
-    <circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-  </svg>
-  <svg data-icon="moon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-5 w-5 dark:hidden">
-    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />
+  <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-5 w-5">
+    <path stroke-linecap="round" d="M4 6h16M4 12h16M4 18h16" />
+    <circle cx="9" cy="6" r="2" class="fill-white dark:fill-slate-900" />
+    <circle cx="15" cy="12" r="2" class="fill-white dark:fill-slate-900" />
+    <circle cx="9" cy="18" r="2" class="fill-white dark:fill-slate-900" />
   </svg>
 </button>
 
+<dialog id="apariencia" aria-labelledby="apariencia-titulo" class="m-auto max-h-[calc(100dvh-2rem)] w-[min(calc(100%-2rem),26rem)] overflow-y-auto rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-xl backdrop:bg-black/55 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+  <div class="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-700">
+    <h2 id="apariencia-titulo" class="font-semibold">Apariencia</h2>
+    <button type="button" id="apariencia-cerrar" aria-label="Cerrar" class="rounded-lg px-2 py-1 text-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">×</button>
+  </div>
+  <div class="space-y-4 p-4">
+    <fieldset>
+      <legend class="mb-2 text-sm font-semibold">Modo de pantalla</legend>
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" data-tema="light" aria-pressed="false" class={opcion}>
+          <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-4 w-4">
+            <circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
+          </svg>
+          Claro
+        </button>
+        <button type="button" data-tema="dark" aria-pressed="false" class={opcion}>
+          <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-4 w-4">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z" />
+          </svg>
+          Oscuro
+        </button>
+      </div>
+    </fieldset>
+    <fieldset id="apariencia-paleta" class="border-t border-slate-200 pt-3 dark:border-slate-700">
+      <legend class="sr-only">Color del local</legend>
+      <p class="mb-1 text-sm font-semibold">Color del local</p>
+      <p id="apariencia-local" class="mb-3 text-xs text-slate-600 dark:text-slate-300"></p>
+      <div id="apariencia-colores" class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {COLORES_LOCAL.map(color => (
+          <button type="button" data-color={color} class={`${opcion} justify-start disabled:cursor-default`} aria-pressed="false" disabled>
+            <span class="h-4 w-4 shrink-0 rounded-full" style={`background-color:${PALETA_LOCAL[color].muestra}`} aria-hidden="true"></span>
+            {PALETA_LOCAL[color].nombre}
+          </button>
+        ))}
+      </div>
+      <p id="apariencia-estado" role="status" class="mt-2 text-xs text-slate-600 empty:hidden dark:text-slate-300"></p>
+    </fieldset>
+  </div>
+</dialog>
+
 <script>
-  import { $tema, alternarTema, aplicarTemaAlDocumento } from '../../stores/theme';
-  import { reanimar } from '../../utils/animaciones';
+  import { $tema, aplicarColorLocal, aplicarTemaAlDocumento, type Tema } from '../../stores/theme';
+  import { $contextoLocal } from '../../stores/local';
+  import { esGlobal } from '../../lib/auth';
+  import { cambiarColorLocal, listarLocales } from '../../lib/inventoryService';
+  import { EVENTO_DATOS } from '../../lib/realtime';
+  import { PALETA_LOCAL, type ColorLocal } from '../../types/apariencia';
 
-  aplicarTemaAlDocumento($tema.get());
-  $tema.subscribe(aplicarTemaAlDocumento);
+  const modal = document.getElementById('apariencia') as HTMLDialogElement;
+  const boton = document.getElementById('theme-toggle') as HTMLButtonElement;
+  const nombre = document.getElementById('apariencia-local')!;
+  const paleta = document.getElementById('apariencia-colores')!;
+  const estado = document.getElementById('apariencia-estado')!;
+  const temas = [...modal.querySelectorAll<HTMLButtonElement>('button[data-tema]')];
+  const colores = [...modal.querySelectorAll<HTMLButtonElement>('button[data-color]')];
+  let guardando = false;
+  let revision = 0;
 
-  const boton = document.getElementById('theme-toggle');
-  boton?.addEventListener('click', () => {
-    alternarTema();
-    boton.querySelectorAll<HTMLElement>('svg').forEach((icono) => reanimar(icono, 'anim-giro'));
+  function pintarModo(tema: Tema) {
+    aplicarTemaAlDocumento(tema);
+    for (const control of temas) control.setAttribute('aria-pressed', String(control.dataset.tema === tema));
+  }
+
+  function pintarColor() {
+    const contexto = $contextoLocal.get();
+    const local = contexto?.local;
+    const color = local?.color_interfaz ?? 'azul';
+    const editable = !!local && esGlobal(contexto?.sesion.rol);
+    aplicarColorLocal(color);
+    paleta.hidden = !local;
+    nombre.textContent = local
+      ? `${[local.sede?.trim(), local.nombre].filter(Boolean).join(' · ')} · ${editable ? 'Compartido con los usuarios de este local' : PALETA_LOCAL[color].nombre}`
+      : 'Selecciona un local para ver su color.';
+    for (const control of colores) {
+      control.disabled = guardando || !editable;
+      control.setAttribute('aria-pressed', String(control.dataset.color === color));
+    }
+  }
+
+  $tema.subscribe(pintarModo);
+  $contextoLocal.subscribe(pintarColor);
+  boton.addEventListener('click', () => {
+    estado.textContent = '';
+    modal.showModal();
   });
+  document.getElementById('apariencia-cerrar')!.addEventListener('click', () => modal.close());
+
+  for (const control of temas) {
+    control.addEventListener('click', () => $tema.set(control.dataset.tema as Tema));
+  }
+  for (const control of colores) {
+    control.addEventListener('click', async () => {
+      const local = $contextoLocal.get()?.local;
+      const color = control.dataset.color as ColorLocal;
+      if (!local || guardando || (local.color_interfaz ?? 'azul') === color) return;
+      revision++;
+      guardando = true;
+      estado.textContent = 'Guardando…';
+      pintarColor();
+      try {
+        await cambiarColorLocal(local.id, color);
+        estado.textContent = `Color guardado. ${PALETA_LOCAL[color].nombre}.`;
+      } catch (error) {
+        estado.textContent = error instanceof Error ? error.message : 'No se pudo guardar el color.';
+      } finally {
+        guardando = false;
+        pintarColor();
+        if (modal.open) control.focus();
+      }
+    });
+  }
+
+  // La misma notificación de locales ya consultada por el sistema mantiene el color compartido entre cajas.
+  window.addEventListener(EVENTO_DATOS, ((e: CustomEvent<{ tabla: string }>) => {
+    const local = $contextoLocal.get()?.local;
+    if (e.detail.tabla !== 'locales' || !local) return;
+    const actual = ++revision;
+    void listarLocales().then(locales => {
+      if (actual !== revision || guardando || $contextoLocal.get()?.local?.id !== local.id) return;
+      const actualizado = locales.find(l => l.id === local.id);
+      if (!actualizado) return;
+      local.color_interfaz = actualizado.color_interfaz;
+      pintarColor();
+    }).catch(() => {});
+  }) as EventListener);
 </script>

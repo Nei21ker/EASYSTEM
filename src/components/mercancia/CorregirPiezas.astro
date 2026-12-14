@@ -1,0 +1,315 @@
+---
+const boton = 'rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-slate-700 disabled:opacity-50';
+const principal = 'bg-marca rounded-lg px-3 py-2 text-sm font-semibold text-white disabled:opacity-50';
+const campo = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base dark:border-slate-700 dark:bg-slate-900 dark:text-white sm:text-sm';
+---
+
+<button id="cp-abrir" type="button" class:list={[boton, 'hidden']}>Corregir piezas</button>
+
+<dialog id="cp-modal" aria-labelledby="cp-titulo" class="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-xl bg-white p-0 text-slate-900 shadow-xl backdrop:bg-black/60 dark:bg-slate-900 dark:text-white">
+  <div class="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
+    <div>
+      <h2 id="cp-titulo" class="font-semibold">Corregir piezas</h2>
+      <p id="cp-local" class="text-sm text-slate-500 dark:text-slate-400"></p>
+    </div>
+    <button id="cp-cerrar" type="button" class={boton}>Cerrar</button>
+  </div>
+
+  <p id="cp-mensaje" role="status" class="px-4 pt-3 text-sm font-medium"></p>
+  <div id="cp-contenido" class="space-y-5 p-4">
+    <section class="space-y-3">
+      <h3 class="font-semibold">1. Retirar las piezas mal registradas</h3>
+      <p class="text-sm text-slate-600 dark:text-slate-300">Puedes mezclar modelos. Conserva la etiqueta vieja hasta que pegues la nueva.</p>
+      <div class="flex flex-wrap gap-2">
+        <button id="cp-escanear-retiro" type="button" data-abrir-escaner data-escaner-lote="correccion-retiro" class={boton}>Escanear QR viejos</button>
+        <button id="cp-retirar" type="button" class={principal} disabled>Retirar piezas</button>
+      </div>
+      <ul id="cp-por-retirar" aria-label="Códigos por retirar" class="flex max-h-36 flex-wrap gap-2 overflow-y-auto"></ul>
+    </section>
+
+    <section class="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-700">
+      <h3 id="cp-paso-alta" class="scroll-mt-20 font-semibold">2. Crear e ingresar el producto nuevo</h3>
+      <p id="cp-pendientes-info" class="text-sm text-slate-600 dark:text-slate-300"></p>
+      <button id="cp-escanear-grupo" type="button" data-abrir-escaner data-escaner-lote="correccion-grupo" class={boton}>Escanear las piezas de este grupo</button>
+      <ul id="cp-pendientes" aria-label="Piezas pendientes" class="max-h-48 space-y-1 overflow-y-auto"></ul>
+      <p id="cp-seleccion" class="text-sm font-medium"></p>
+      <div class="space-y-2">
+        <label class="block text-sm">Nombre del producto nuevo
+          <input id="cp-nombre" class={campo} maxlength="120" autocomplete="off" placeholder="Ej. Forro Samsung S26" />
+        </label>
+        <label class="block text-sm">Categoría
+          <input id="cp-categoria" class={campo} maxlength="100" autocomplete="off" value="Forros" />
+        </label>
+        <label class="block text-sm">Modelo compatible (opcional)
+          <select id="cp-modelo" class={campo}><option value="">Seleccionar modelo</option></select>
+        </label>
+      </div>
+      <div class="grid grid-cols-[1fr_auto] gap-2">
+        <label class="block text-sm">Precio de venta
+          <input id="cp-precio" class={campo} inputmode="decimal" autocomplete="off" placeholder="0,00" />
+        </label>
+        <label class="block text-sm">Moneda
+          <select id="cp-moneda" class={campo}><option value="USD">$</option><option value="BS">Bs.</option></select>
+        </label>
+      </div>
+      <button id="cp-reingresar" type="button" class={principal} disabled>Crear producto e imprimir</button>
+    </section>
+
+    <section class="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-700">
+      <h3 class="font-semibold">Reingresos recientes</h3>
+      <ul id="cp-grupos" class="space-y-2"></ul>
+    </section>
+  </div>
+</dialog>
+
+<script>
+  import * as inventario from '../../lib/inventoryService';
+  import { esGlobal } from '../../lib/auth';
+  import { modoServidor } from '../../lib/modo';
+
+  import { normalizarCodigoUnidad } from '../../utils/codigos';
+  import { LIMITE_CORRECCION, type EstadoCorrecciones, type GrupoCorreccion } from '../../types/correcciones';
+
+  import type { MonedaPrecio } from '../../utils/precioBs';
+
+  const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(`cp-${id}`) as T;
+  const modal = $<HTMLDialogElement>('modal');
+  const abrir = $<HTMLButtonElement>('abrir');
+  const cerrar = $<HTMLButtonElement>('cerrar');
+  const retirar = $<HTMLButtonElement>('retirar');
+  const reingresar = $<HTMLButtonElement>('reingresar');
+  const listaOrigen = $('por-retirar');
+  const listaPendientes = $('pendientes');
+  const nombre = $<HTMLInputElement>('nombre');
+  const categoria = $<HTMLInputElement>('categoria');
+  const precio = $<HTMLInputElement>('precio');
+  const moneda = $<HTMLSelectElement>('moneda');
+
+  const modelo = $<HTMLSelectElement>('modelo');
+
+  const porRetirar = new Set<string>();
+  const seleccion = new Set<string>();
+  let localId = '';
+
+  let estado: EstadoCorrecciones = { pendientes: [], grupos: [], masPendientes: false };
+  let ocupado = false;
+
+  function mensaje(texto: string, error = false) {
+    const elemento = $('mensaje');
+    elemento.textContent = texto;
+    elemento.classList.toggle('text-red-700', error);
+    elemento.classList.toggle('dark:text-red-300', error);
+    if (error) elemento.scrollIntoView({ block: 'nearest' });
+  }
+
+  async function operar(accion: () => Promise<void>) {
+    if (ocupado) return;
+    ocupado = true;
+    cerrar.disabled = true;
+    $('contenido').inert = true;
+    mensaje('');
+    try {
+      await accion();
+    } catch (err) {
+      mensaje(err instanceof Error ? err.message : 'No se pudo completar la operación.', true);
+    } finally {
+      ocupado = false;
+      cerrar.disabled = false;
+      $('contenido').inert = false;
+    }
+  }
+
+  function precioEscrito() {
+    return Math.round(Number(precio.value.trim().replace(',', '.')) * 100) / 100;
+  }
+
+  function actualizaBotones() {
+    const monto = precioEscrito();
+    reingresar.disabled = !seleccion.size || !nombre.value.trim() || !categoria.value.trim() || !Number.isFinite(monto) || monto <= 0;
+    retirar.disabled = !porRetirar.size;
+    retirar.textContent = porRetirar.size ? `Retirar ${porRetirar.size} pieza(s)` : 'Retirar piezas';
+    $('seleccion').textContent = `${seleccion.size} pieza(s) para el producto nuevo`;
+    $<HTMLButtonElement>('escanear-grupo').disabled = !estado.pendientes.length;
+  }
+
+  function pintarRetiro() {
+    listaOrigen.replaceChildren(...[...porRetirar].map(codigo => {
+      const fila = document.createElement('li');
+      const eliminar = document.createElement('button');
+      eliminar.type = 'button';
+      eliminar.className = 'rounded-lg border border-slate-300 px-2 py-1 text-sm dark:border-slate-700';
+      eliminar.textContent = codigo + ' ×';
+      eliminar.setAttribute('aria-label', 'Quitar ' + codigo);
+      eliminar.addEventListener('click', () => {
+        porRetirar.delete(codigo);
+        pintarRetiro();
+      });
+      fila.append(eliminar);
+      return fila;
+    }));
+    actualizaBotones();
+  }
+
+  function imprimir(grupo: GrupoCorreccion, reimpresion: boolean) {
+    window.dispatchEvent(new CustomEvent('easystem:imprimir-correccion', { detail: { grupo, reimpresion } }));
+  }
+
+  function pintarEstado() {
+    const pendientes = new Set(estado.pendientes.map(p => p.codigo));
+    for (const codigo of seleccion) if (!pendientes.has(codigo)) seleccion.delete(codigo);
+    $('pendientes-info').textContent = estado.pendientes.length
+      ? `${estado.pendientes.length} piezas pendientes${estado.masPendientes ? ' en esta lista. Las demás aparecerán al procesarlas.' : ' en este local.'}`
+      : 'No hay piezas pendientes en este local.';
+    listaPendientes.replaceChildren(...estado.pendientes.map(p => {
+      const fila = document.createElement('li');
+      const etiqueta = document.createElement('label');
+      const casilla = document.createElement('input');
+      etiqueta.className = 'flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700';
+      casilla.type = 'checkbox';
+      casilla.dataset.codigo = p.codigo;
+      casilla.checked = seleccion.has(p.codigo);
+      casilla.addEventListener('change', () => {
+        if (casilla.checked && seleccion.size === LIMITE_CORRECCION) {
+          casilla.checked = false;
+          mensaje(`Cada grupo admite hasta ${LIMITE_CORRECCION} piezas.`, true);
+        } else if (casilla.checked) seleccion.add(p.codigo);
+        else seleccion.delete(p.codigo);
+        actualizaBotones();
+      });
+      etiqueta.append(casilla, document.createTextNode(` ${p.codigo} · Antes: ${p.producto_origen}`));
+      fila.append(etiqueta);
+      return fila;
+    }));
+    const grupos = $('grupos');
+    grupos.replaceChildren(...estado.grupos.map(grupo => {
+      const fila = document.createElement('li');
+      const texto = document.createElement('span');
+      const boton = document.createElement('button');
+      fila.className = 'flex flex-wrap items-center justify-between gap-2 text-sm';
+      texto.textContent = `${grupo.producto_nombre} · ${grupo.codigos.length} etiqueta(s)`;
+      boton.type = 'button';
+      boton.className = 'rounded-lg border border-slate-300 px-3 py-2 font-semibold dark:border-slate-700';
+      boton.textContent = 'Reimprimir';
+      boton.addEventListener('click', () => imprimir(grupo, true));
+      fila.append(texto, boton);
+      return fila;
+    }));
+    if (!estado.grupos.length) grupos.textContent = 'Todavía no hay reingresos.';
+    actualizaBotones();
+    if (estado.pendientes.length) cargarModelos();
+  }
+
+  function sumarCodigo(texto: string, paraGrupo = false) {
+    const codigo = normalizarCodigoUnidad(texto);
+    const objetivo = paraGrupo ? seleccion : porRetirar;
+    if (!codigo) return { texto: 'Escanea el QR de una pieza.', error: true };
+    if (objetivo.has(codigo)) return { texto: `${codigo} ya está en la lista.`, error: true };
+    if (objetivo.size >= LIMITE_CORRECCION) return { texto: `Se alcanzó el límite de ${LIMITE_CORRECCION} piezas.`, error: true };
+    if (paraGrupo && !estado.pendientes.some(p => p.codigo === codigo)) {
+      return { texto: `${codigo} no está en la lista de pendientes.`, error: true };
+    }
+    objetivo.add(codigo);
+    if (paraGrupo) {
+      const casilla = listaPendientes.querySelector<HTMLInputElement>(`[data-codigo="${codigo}"]`);
+      if (casilla) casilla.checked = true;
+      actualizaBotones();
+    } else pintarRetiro();
+    return { texto: `${objetivo.size} pieza(s) · Última: ${codigo}`, error: false };
+  }
+
+  window.addEventListener('easystem:lote-escaneado', ((e: CustomEvent<{ codigo: string; destino: string; responder: (texto: string, error: boolean) => void }>) => {
+    if (!modal.open || ocupado || !['correccion-retiro', 'correccion-grupo'].includes(e.detail.destino)) return;
+    const resultado = sumarCodigo(e.detail.codigo, e.detail.destino === 'correccion-grupo');
+    e.detail.responder(resultado.texto, resultado.error);
+  }) as EventListener);
+
+  for (const entrada of [nombre, categoria, precio]) entrada.addEventListener('input', actualizaBotones);
+
+  let cargandoModelos = false;
+  function cargarModelos() {
+    if (cargandoModelos || modelo.options.length > 1) return;
+    cargandoModelos = true;
+    void inventario.listarModelos().then(modelos => {
+      modelo.replaceChildren(new Option('Seleccionar modelo', ''), ...modelos.map(m => new Option(`${m.marca} ${m.modelo}`, m.id)));
+    }).catch(() => {
+      modelo.options[0].textContent = 'Toca para reintentar cargar los modelos';
+    }).finally(() => { cargandoModelos = false; });
+  }
+  modelo.addEventListener('focus', cargarModelos);
+  modelo.addEventListener('change', () => {
+    if (modelo.value && !nombre.value.trim()) nombre.value = `Forro ${modelo.selectedOptions[0].textContent}`;
+    actualizaBotones();
+  });
+
+  retirar.addEventListener('click', () => {
+    if (!porRetirar.size || !window.confirm(`¿Retirar ${porRetirar.size} pieza(s) del stock disponible de este local?`)) return;
+    void operar(async () => {
+      const codigos = [...porRetirar];
+      await inventario.retirarParaCorreccion(localId, codigos);
+      porRetirar.clear();
+      pintarRetiro();
+      estado = await inventario.listarCorrecciones(localId);
+      pintarEstado();
+      mensaje(`${codigos.length} pieza(s) retiradas. Escanea los QR viejos del primer grupo que vas a ingresar.`);
+      $('paso-alta').scrollIntoView({ block: 'start' });
+    });
+  });
+
+  reingresar.addEventListener('click', () => void operar(async () => {
+    if (reingresar.disabled) return;
+    let grupo: GrupoCorreccion;
+    try {
+      grupo = await inventario.crearProductoDeCorreccion({
+        localId, codigos: [...seleccion], nombre: nombre.value.trim(), categoria: categoria.value.trim(),
+        modeloId: modelo.value || undefined, moneda: moneda.value as MonedaPrecio, precio: precioEscrito(),
+      });
+    } catch (err) {
+      // Si se perdió la respuesta tras guardar, el resumen recupera las etiquetas del lote.
+      estado = await inventario.listarCorrecciones(localId).catch(() => estado);
+      pintarEstado();
+      throw err;
+    }
+    estado.pendientes = estado.pendientes.filter(p => !seleccion.has(p.codigo));
+    estado.grupos = [grupo, ...estado.grupos].slice(0, 20);
+    seleccion.clear();
+    nombre.value = '';
+    precio.value = '';
+    modelo.value = '';
+    pintarEstado();
+    mensaje(`${grupo.producto_nombre} creado con ${grupo.codigos.length} pieza(s).`);
+    imprimir(grupo, false);
+    if (estado.masPendientes) {
+      estado = await inventario.listarCorrecciones(localId);
+      pintarEstado();
+    }
+  }));
+
+  abrir.addEventListener('click', () => {
+    if (!localId) {
+      modal.showModal();
+      $('contenido').hidden = true;
+      mensaje('Elige un local en el selector del encabezado para corregir sus piezas.');
+      return;
+    }
+    $('contenido').hidden = false;
+    modal.showModal();
+    void operar(async () => {
+      estado = await inventario.listarCorrecciones(localId);
+      const pendientes = new Set(estado.pendientes.map(p => p.codigo));
+      for (const codigo of porRetirar) if (pendientes.has(codigo)) porRetirar.delete(codigo);
+      pintarRetiro();
+      pintarEstado();
+    });
+  });
+  cerrar.addEventListener('click', () => modal.close());
+  modal.addEventListener('cancel', (e) => { if (ocupado) e.preventDefault(); });
+
+  if (modoServidor) {
+    void inventario.obtenerContextoLocal().then(contexto => {
+      if (!esGlobal(contexto?.sesion.rol)) return;
+      localId = contexto?.local?.id ?? '';
+      $('local').textContent = contexto?.local?.nombre ?? '';
+      abrir.classList.remove('hidden');
+    }).catch(() => {});
+  }
+</script>

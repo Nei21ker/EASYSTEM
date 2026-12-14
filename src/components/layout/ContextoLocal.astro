@@ -24,7 +24,7 @@
     if (!contexto) return;
     document.documentElement.dataset.alcance = contexto.alcance ?? 'ninguno';
     document.documentElement.dataset.tipoLocal = contexto.local?.tipo ?? '';
-    if (!esSinLocal(contexto.sesion.rol) && !contexto.alcance) {
+    if (!esSinLocal(contexto.sesion.rol, contexto.sesion.local_id) && !contexto.alcance) {
       document.getElementById('ctx-sin-local')?.classList.remove('hidden');
     }
   });

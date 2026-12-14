@@ -15,6 +15,16 @@ export class ErrorDeApi extends Error {
 
 type Query = Record<string, string | number | boolean | null | undefined>;
 
+export const EVENTO_ESTADO_BASE_DATOS = 'easystem:estado-base-datos';
+let baseDatosIndisponible = false;
+export const baseDatosSinConexion = (): boolean => baseDatosIndisponible;
+
+function actualizarEstadoBaseDatos(indisponible: boolean): void {
+  if (baseDatosIndisponible === indisponible) return;
+  baseDatosIndisponible = indisponible;
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(EVENTO_ESTADO_BASE_DATOS));
+}
+
 function construirUrl(ruta: string, query?: Query): string {
   if (!query) return ruta;
   const parametros = new URLSearchParams();
@@ -25,13 +35,13 @@ function construirUrl(ruta: string, query?: Query): string {
   return texto ? `${ruta}${ruta.includes('?') ? '&' : '?'}${texto}` : ruta;
 }
 
-async function pedir<T>(metodo: string, ruta: string, opciones: { query?: Query; cuerpo?: BodyInit; tipo?: string } = {}): Promise<T> {
+async function pedir<T>(metodo: string, ruta: string, opciones: { query?: Query; cuerpo?: BodyInit; tipo?: string; signal?: AbortSignal } = {}): Promise<T> {
   const cabeceras: Record<string, string> = {};
   if (opciones.tipo) cabeceras['Content-Type'] = opciones.tipo;
 
   let respuesta: Response;
   try {
-    respuesta = await fetch(construirUrl(ruta, opciones.query), { method: metodo, credentials: 'include', headers: cabeceras, body: opciones.cuerpo });
+    respuesta = await fetch(construirUrl(ruta, opciones.query), { method: metodo, credentials: 'include', headers: cabeceras, body: opciones.cuerpo, ...(opciones.signal ? { signal: opciones.signal } : {}) });
   } catch (err) {
     const detalle = err instanceof Error ? err.message : String(err);
     throw new ErrorDeApi(`No hay conexión con el servidor (${detalle}).`, 0, 'sin_conexion');
@@ -49,7 +59,11 @@ async function pedir<T>(metodo: string, ruta: string, opciones: { query?: Query;
   if (!respuesta.ok) {
     // Nuestras rutas responden { error, codigo }; Better-Auth responde { message, code }
     const cuerpo = (datos ?? {}) as { error?: string; codigo?: string; message?: string; code?: string };
+    if (cuerpo.codigo === 'base_datos_no_disponible') actualizarEstadoBaseDatos(true);
     throw new ErrorDeApi(cuerpo.error ?? cuerpo.message ?? `El servidor respondió con un error (${respuesta.status}).`, respuesta.status, cuerpo.codigo ?? cuerpo.code);
+  }
+  if (baseDatosIndisponible && ['/api/cambios', '/api/locales', '/api/ventas/pos', '/api/cuenta/estado'].includes(ruta)) {
+    actualizarEstadoBaseDatos(false);
   }
   return datos as T;
 }
@@ -58,7 +72,7 @@ const json = (cuerpo: unknown) => ({ cuerpo: JSON.stringify(cuerpo ?? {}), tipo:
 
 export const api = {
   get: <T>(ruta: string, query?: Query) => pedir<T>('GET', ruta, { query }),
-  post: <T>(ruta: string, cuerpo?: unknown) => pedir<T>('POST', ruta, json(cuerpo)),
+  post: <T>(ruta: string, cuerpo?: unknown, signal?: AbortSignal) => pedir<T>('POST', ruta, { ...json(cuerpo), signal }),
   put: <T>(ruta: string, cuerpo?: unknown) => pedir<T>('PUT', ruta, json(cuerpo)),
   patch: <T>(ruta: string, cuerpo?: unknown) => pedir<T>('PATCH', ruta, json(cuerpo)),
   delete: <T>(ruta: string, query?: Query) => pedir<T>('DELETE', ruta, { query }),

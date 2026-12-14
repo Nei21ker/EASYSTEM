@@ -1,8 +1,14 @@
 import { api } from '../api';
+import type { CorreccionPrecioVenta, ResultadoCorreccionPrecio } from '../../types/correccionPrecioVenta';
+
+export function corregirPrecioVenta(id: string, datos: CorreccionPrecioVenta) {
+  return api.patch<ResultadoCorreccionPrecio>(`/api/ventas/${encodeURIComponent(id)}/precios`, datos);
+}
 import type { AutorizacionCodigo, AutorizacionPrecio, DatosPromotor, ModoPrecio, NuevaVenta, ResultadoEliminacionVentas, ResultadoReseteoReportes, ResultadoReseteoVentas, Venta } from '../../types/database.types';
 
 /** Guarda el registro de una venta. El folio y el vendedor los pone el servidor (el vendedor sale de la sesión). */
 export async function insertarVenta(venta: NuevaVenta): Promise<Venta> {
+  if (venta.operacion_pos) return api.post<Venta>('/api/ventas/pos', venta, AbortSignal.timeout(10_000));
   return api.post<Venta>('/api/ventas', venta);
 }
 
@@ -13,7 +19,7 @@ export async function autorizarPrecio(pedido: {
   local_id: string;
   promotor?: DatosPromotor | null;
   modo?: ModoPrecio;
-  lineas: { producto_id: string; precio: number }[];
+  lineas: { producto_id: string; precio: number; comision?: number; precioLocal?: number }[];
 }): Promise<AutorizacionPrecio> {
   return api.post<AutorizacionPrecio>('/api/ventas/autorizar-precio', pedido);
 }
@@ -38,6 +44,12 @@ export async function listarVentas(opciones: { desde?: Date; hasta?: Date; limit
   });
 }
 
+/** Encuentra la última venta de una etiqueta de pieza dentro del alcance activo. */
+export async function buscarVentaPorUnidad(codigoUnidad: string, localId: string | null): Promise<Venta | null> {
+  const ventas = await api.get<Venta[]>('/api/ventas', { codigoUnidad, localId });
+  return ventas[0] ?? null;
+}
+
 /** Deja los reportes en cero: borra ventas, devoluciones y movimientos de compra/venta, sin tocar el stock (solo el administrador). */
 export async function resetearReportes(opciones: { localId: string; simular?: boolean }): Promise<ResultadoReseteoReportes> {
   return api.post<ResultadoReseteoReportes>('/api/reportes/resetear', { local_id: opciones.localId, simular: opciones.simular ?? false });
@@ -49,6 +61,6 @@ export async function eliminarVentas(ids: string[], opciones: { simular?: boolea
 }
 
 /** Borra las ventas y devoluciones de UN local y devuelve al stock las piezas vendidas (solo el administrador). Con `simular` solo cuenta. */
-export async function resetearVentas(opciones: { localId: string; simular?: boolean }): Promise<ResultadoReseteoVentas> {
-  return api.post<ResultadoReseteoVentas>('/api/ventas/resetear', { local_id: opciones.localId, simular: opciones.simular ?? false });
+export async function resetearVentas(opciones: { localId: string; simular?: boolean; confirmacion?: string; clave?: string }): Promise<ResultadoReseteoVentas> {
+  return api.post<ResultadoReseteoVentas>('/api/ventas/resetear', { local_id: opciones.localId, simular: opciones.simular ?? false, confirmacion: opciones.confirmacion, clave: opciones.clave });
 }

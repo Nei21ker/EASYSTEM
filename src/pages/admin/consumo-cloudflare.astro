@@ -1,0 +1,96 @@
+---
+import DashboardLayout from '../../layouts/DashboardLayout.astro';
+
+const cupos = [
+  { clave: 'lectura', titulo: 'Filas leídas' },
+  { clave: 'escritura', titulo: 'Filas escritas' },
+];
+---
+
+<DashboardLayout titulo="Consumo" subtitulo="Saldo diario del plan gratuito de Cloudflare D1" roles={['administrador']}>
+  <section class="space-y-5 rounded-xl border border-slate-200 bg-white p-4 sm:p-6 dark:border-slate-800 dark:bg-slate-900" aria-labelledby="consumo-titulo">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h2 id="consumo-titulo" class="font-semibold text-slate-900 dark:text-white">Cupo disponible hoy</h2>
+        <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">Cloudflare mide el cupo por filas leídas y escritas en todas las bases D1 de la cuenta.</p>
+      </div>
+      <button id="cf-actualizar" type="button" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-900 disabled:opacity-50 dark:border-slate-700 dark:text-white">
+        Actualizar
+      </button>
+    </div>
+
+    <div id="cf-datos" class="hidden grid-cols-1 gap-4 sm:grid-cols-2">
+      {cupos.map(({ clave, titulo }) => (
+        <article class="min-w-0 rounded-lg border border-slate-200 p-4 dark:border-slate-700">
+          <h3 id={`cf-${clave}-titulo`} class="text-sm font-medium text-slate-600 dark:text-slate-300">{titulo}</h3>
+          <p id={`cf-${clave}-restantes`} class="mt-1 text-2xl font-semibold tabular-nums text-slate-900 dark:text-white"></p>
+          <progress id={`cf-${clave}-barra`} aria-labelledby={`cf-${clave}-titulo`} class="mt-3 h-2 w-full accent-brand-600"></progress>
+          <p id={`cf-${clave}-usadas`} class="mt-1 text-sm tabular-nums text-slate-600 dark:text-slate-400"></p>
+        </article>
+      ))}
+      <div class="text-sm text-slate-700 dark:text-slate-300 sm:col-span-2">
+        <p id="cf-consultas"></p>
+        <p id="cf-reinicio" class="mt-1"></p>
+      </div>
+    </div>
+
+    <p id="cf-estado" role="status" class="text-sm text-slate-600 dark:text-slate-400">Consultando Cloudflare…</p>
+    <a href="https://dash.cloudflare.com/?to=/:account/workers/d1" target="_blank" rel="noopener noreferrer" class="inline-flex text-sm font-semibold text-brand-700 underline dark:text-brand-300">
+      Ver el uso en Cloudflare
+    </a>
+  </section>
+</DashboardLayout>
+
+<script>
+  import { api } from '../../lib/api';
+  import { obtenerSesionActual } from '../../lib/auth';
+  import type { ConsumoCloudflare, CupoCloudflare } from '../../types/consumoCloudflare';
+
+  const panel = document.getElementById('cf-datos')!;
+  const estado = document.getElementById('cf-estado')!;
+  const actualizar = document.getElementById('cf-actualizar') as HTMLButtonElement;
+  const entero = new Intl.NumberFormat('es-VE', { maximumFractionDigits: 0 });
+  const fecha = new Intl.DateTimeFormat('es-VE', { timeZone: 'America/Caracas', dateStyle: 'medium', timeStyle: 'short' });
+
+  function pintarCupo(clave: 'lectura' | 'escritura', cupo: CupoCloudflare) {
+    document.getElementById(`cf-${clave}-restantes`)!.textContent = `${entero.format(cupo.restantes)} disponibles`;
+    document.getElementById(`cf-${clave}-usadas`)!.textContent = `${entero.format(cupo.usadas)} de ${entero.format(cupo.limite)} usadas`;
+    const barra = document.getElementById(`cf-${clave}-barra`) as HTMLProgressElement;
+    barra.max = cupo.limite;
+    barra.value = Math.min(cupo.usadas, cupo.limite);
+    barra.classList.toggle('accent-red-600', cupo.usadas >= cupo.limite * 0.9);
+    barra.classList.toggle('accent-brand-600', cupo.usadas < cupo.limite * 0.9);
+  }
+
+  async function cargar() {
+    if (actualizar.disabled) return;
+    actualizar.disabled = true;
+    estado.textContent = 'Consultando Cloudflare…';
+    try {
+      const datos = await api.get<ConsumoCloudflare>('/api/admin/consumo-cloudflare');
+      if (datos.estado === 'sin_configurar') {
+        panel.classList.replace('grid', 'hidden');
+        estado.textContent = 'Falta conectar el permiso de lectura de métricas de Cloudflare. El consumo también está disponible en el panel de Cloudflare.';
+        return;
+      }
+      pintarCupo('lectura', datos.lectura);
+      pintarCupo('escritura', datos.escritura);
+      document.getElementById('cf-consultas')!.textContent =
+        `${entero.format(datos.consultas.lectura)} consultas de lectura · ${entero.format(datos.consultas.escritura)} de escritura`;
+      document.getElementById('cf-reinicio')!.textContent = `Próximo reinicio del cupo el ${fecha.format(new Date(datos.reinicio))}, hora de Venezuela.`;
+      panel.classList.replace('hidden', 'grid');
+      estado.textContent = `Consultado el ${fecha.format(new Date(datos.consultadoEn))}. Cloudflare puede publicar las cifras con retraso.`;
+    } catch (error) {
+      estado.textContent = error instanceof Error ? error.message : 'No se pudo consultar el consumo.';
+      if (panel.classList.contains('grid')) estado.textContent += ' Se muestran las últimas cifras consultadas.';
+    } finally {
+      actualizar.disabled = false;
+    }
+  }
+
+  obtenerSesionActual().then((sesion) => {
+    if (sesion?.rol !== 'administrador') return;
+    actualizar.addEventListener('click', () => void cargar());
+    void cargar();
+  });
+</script>

@@ -44,6 +44,10 @@ import DashboardLayout from '../../layouts/DashboardLayout.astro';
           <input id="su-local-telefono" type="tel" maxlength="30" placeholder="Ej: 0251-1234567" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 sm:py-2 sm:text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
         </div>
       </div>
+      <label class="flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200">
+        <input id="su-local-cashea" type="checkbox" class="h-4 w-4 accent-brand-600" />
+        Habilitar Cashea en este local afiliado
+      </label>
       <p id="su-local-aviso-tipo" class="hidden rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">Cambiar el tipo cambia los módulos que ven los usuarios de este local (por ejemplo, Pendientes y Cambio son de vidrios, y Servicio técnico es del local de servicio técnico). El inventario, las ventas y el historial no se tocan.</p>
       <div class="flex gap-3">
         <button id="su-local-cancelar" type="button" class="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">Cancelar</button>
@@ -168,6 +172,7 @@ import DashboardLayout from '../../layouts/DashboardLayout.astro';
               <div class="min-w-0">
                 <h3 class="truncate text-sm font-semibold text-slate-900 dark:text-white">${escaparHtml(l.nombre)}</h3>
                 <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">${l.sede ? `${escaparHtml(l.sede)} · ` : ''}${empleados} empleado${empleados === 1 ? '' : 's'}</p>
+                ${l.cashea_habilitado ? '<p class="mt-1 text-xs font-medium text-brand-700 dark:text-brand-300">Cashea habilitado</p>' : ''}
               </div>
               <span class="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${clase}">${efectivo}</span>
             </div>
@@ -303,6 +308,7 @@ import DashboardLayout from '../../layouts/DashboardLayout.astro';
   campoTipo.innerHTML = TIPOS_LOCAL.map((t) => `<option value="${t.valor}">${t.etiqueta}</option>`).join('');
   const campoDireccion = document.getElementById('su-local-direccion') as HTMLInputElement;
   const campoTelefono = document.getElementById('su-local-telefono') as HTMLInputElement;
+  const campoCashea = document.getElementById('su-local-cashea') as HTMLInputElement;
   const avisoTipo = document.getElementById('su-local-aviso-tipo') as HTMLParagraphElement;
   const tituloForm = document.getElementById('su-local-titulo') as HTMLParagraphElement;
   const ayudaForm = document.getElementById('su-local-ayuda') as HTMLParagraphElement;
@@ -331,6 +337,7 @@ import DashboardLayout from '../../layouts/DashboardLayout.astro';
     campoSede.value = l.sede ?? '';
     campoDireccion.value = l.direccion ?? '';
     campoTelefono.value = l.telefono ?? '';
+    campoCashea.checked = l.cashea_habilitado === true;
     tituloForm.textContent = `Editando «${l.nombre}»`;
     prepararFormulario(true);
     formLocal.classList.remove('hidden');
@@ -360,7 +367,14 @@ import DashboardLayout from '../../layouts/DashboardLayout.astro';
     const guardar = document.getElementById('su-local-guardar') as HTMLButtonElement;
     guardar.disabled = true;
     try {
-      const datos = { nombre: campoNombre.value, tipo: campoTipo.value as TipoLocal, sede: campoSede.value, direccion: campoDireccion.value, telefono: campoTelefono.value };
+      const datos = {
+        nombre: campoNombre.value,
+        tipo: campoTipo.value as TipoLocal,
+        sede: campoSede.value,
+        direccion: campoDireccion.value,
+        telefono: campoTelefono.value,
+        cashea_habilitado: campoCashea.checked,
+      };
       if (editandoId) {
         const editado = await inventoryService.actualizarLocal(editandoId, datos);
         editandoId = null;

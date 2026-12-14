@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { crearEntornoDePrueba, crearUsuarioDePrueba, IDS_LOCALES, peticionComo, reiniciarBase, sembrarLocales, type UsuarioDePrueba } from './ayudas';
 import { cargarSesion, type Sesion } from '../../src/server/authz';
 import { ErrorApi } from '../../src/server/errores';
-import { calcularEsperadoCuadre, guardarCuadre, listarCuadresDelDia, obtenerCuadre, reabrirCuadre } from '../../src/server/servicios/cuadres';
+import { calcularEsperadoCuadre, guardarCuadre, listarCuadresDelDia, listarVentasDelCuadre, obtenerCuadre, reabrirCuadre } from '../../src/server/servicios/cuadres';
 import { guardarDevolucion, guardarVenta } from '../../src/server/servicios/ventas';
 import type { NuevaVenta } from '../../src/types/database.types';
 
@@ -58,6 +58,43 @@ async function venderEnAccesorios() {
 
 const fotoCuadre = (tipo: 'PAGO_MOVIL' | 'BINANCE' | 'EFECTIVO' | 'CIERRE_PUNTO', local: string = accesorios, n = 1) => ({ tipo, path: `cuadres-caja/${local}/${DIA}/${tipo}-1730000000000-${n}.jpg` });
 
+describe('ventas del cuadre', () => {
+  it('muestra el desglose Cashea y cuenta solo lo recibido por la inicial', async () => {
+    const punto = { metodo: 'BS_PUNTO_VENTA' as const, monto_usd: 20, monto_bs: 730 };
+    const v = await guardarVenta(env, sV, venta(accesorios, MEDIODIA, {
+      metodo_pago: punto.metodo, pagos: [punto], total: 50, total_bs: 1825,
+    }));
+    await env.DB.prepare('UPDATE ventas SET cashea_orden = ?, cashea_inicial_usd = ?, cashea_financiado_usd = ? WHERE id = ?')
+      .bind('CASHEA-123', 20, 30, v.id).run();
+
+    expect(await listarVentasDelCuadre(env, sEA, accesorios, DIA)).toMatchObject([
+      { pagos: [punto], cashea: { orden: 'CASHEA-123', inicial_usd: 20, financiado_usd: 30 } },
+    ]);
+    expect((await calcularEsperadoCuadre(env, sEA, accesorios, DIA)).find((e) => e.metodo === punto.metodo))
+      .toMatchObject({ ventas: 1, usd: 20, bs: 730 });
+  });
+
+  it('desglosa pagos y referencias por fecha de Caracas y solo del local autorizado', async () => {
+    const efectivo = { metodo: 'USD_EFECTIVO' as const, monto_usd: 2, monto_bs: null };
+    const movil = { metodo: 'BS_PAGO_MOVIL' as const, monto_usd: 10, monto_bs: 365 };
+    await guardarVenta(env, sV, venta(accesorios, '2026-10-21T03:59:00Z', {
+      metodo_pago: 'MIXTO', pagos: [efectivo, movil], referencia_pago_movil: '4821',
+    }));
+    await guardarVenta(env, sV, venta(accesorios, MEDIODIA, {
+      metodo_pago: 'BS_PAGO_MOVIL', pagos: null, total: 10, total_bs: 365, referencia_pago_movil: '4822',
+    }));
+    await guardarVenta(env, sA, venta(vidrios, MEDIODIA, {}));
+    await guardarVenta(env, sV, venta(accesorios, '2026-10-21T04:00:00Z', {}));
+    expect(await listarVentasDelCuadre(env, sEA, accesorios, DIA)).toMatchObject([
+      { cliente: 'Ana Pérez', referenciaPagoMovil: '4821', productos: [{ nombre: 'Forro', cantidad: 2 }], pagos: [efectivo, movil] },
+      { cliente: 'Ana Pérez', referenciaPagoMovil: '4822', pagos: [movil] },
+    ]);
+    await rechazo(listarVentasDelCuadre(env, sEV, accesorios, DIA), 403);
+    await rechazo(listarVentasDelCuadre(env, sV, accesorios, DIA), 403);
+    await rechazo(listarVentasDelCuadre(env, sA, accesorios, '2026-02-30'), 400);
+  });
+});
+
 describe('calcularEsperadoCuadre (lo calcula el servidor)', () => {
   it('suma lo cobrado por tipo de cobro, neto de vuelto, solo de ese local y de ese día', async () => {
     await venderEnAccesorios();
@@ -78,6 +115,7 @@ describe('calcularEsperadoCuadre (lo calcula el servidor)', () => {
   });
 
   it('resta los reembolsos de las devoluciones hechas ese día', async () => {
+    await env.DB.prepare("INSERT INTO productos (id, codigo_barras, nombre, categoria, precio_venta, control_por_cantidad) VALUES ('p1', '2000000000015', 'Forro', 'Forros', 6, 1)").run();
     const v = await guardarVenta(env, sV, venta(accesorios, MEDIODIA, {}));
     await guardarDevolucion(env, sEA, {
       fecha: '2026-10-20T18:00:00.000Z', local_id: accesorios, venta_id: v.id, venta_folio: v.folio, motivo: 'No le quedó',
@@ -142,17 +180,14 @@ describe('guardar el borrador', () => {
 });
 
 describe('cerrar el cuadre', () => {
-  it('exige contar cada tipo de cobro con movimiento y una foto de cada grupo con movimiento', async () => {
+  it.each([null, 'Cierre del punto 001234'])('exige los montos y permite cerrar sin fotos con referencia %j', async (notas) => {
     await venderEnAccesorios(); // efectivo $ y pago móvil
-    const base = { localId: accesorios, fecha: DIA, notas: null, cerrar: true };
+    const base = { localId: accesorios, fecha: DIA, notas, cerrar: true };
     await rechazo(guardarCuadre(env, sEA, { ...base, contado: [], fotos: [] }), 400, 'Escribe cuánto hay en "Bolívares · Pago móvil" (el sistema esperaba Bs. 365.00).');
     const contado = [{ metodo: 'BS_PAGO_MOVIL' as const, monto: 365 }, { metodo: 'USD_EFECTIVO' as const, monto: 32 }];
-    await rechazo(guardarCuadre(env, sEA, { ...base, contado, fotos: [] }), 400, 'Falta al menos una foto en "Capturas de pagos móviles".');
-    await rechazo(guardarCuadre(env, sEA, { ...base, contado, fotos: [fotoCuadre('PAGO_MOVIL')] }), 400, 'Falta al menos una foto en "Efectivo".');
-    const cerrado = await guardarCuadre(env, sEA, { ...base, contado, fotos: [fotoCuadre('PAGO_MOVIL'), fotoCuadre('EFECTIVO'), fotoCuadre('EFECTIVO', accesorios, 2)] });
-    expect(cerrado).toMatchObject({ estado: 'CERRADO', cerrado_por: 'Elena Encargada' });
+    const cerrado = await guardarCuadre(env, sEA, { ...base, contado, fotos: [] });
+    expect(cerrado).toMatchObject({ estado: 'CERRADO', cerrado_por: 'Elena Encargada', fotos: [], notas });
     expect(cerrado.cerrado_en).toMatch(/^\d{4}-\d\d-\d\dT/);
-    expect(cerrado.fotos).toHaveLength(3);
   });
 
   it('un día sin ventas se cierra sin fotos (nada que respaldar), aunque haya diferencia', async () => {

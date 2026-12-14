@@ -20,6 +20,14 @@ const tramos = <T>(lista: T[]): T[][] => Array.from({ length: Math.ceil(lista.le
 const marcas = (n: number) => Array.from({ length: n }, () => '?').join(', ');
 const enAlcance = (alcance: Alcance, localId: string) => alcance.tipo === 'todos' || alcance.ids.includes(localId);
 
+function mostrarEmpleado(empleado: Empleado): Empleado {
+  return {
+    ...empleado,
+    apellido: empleado.apellido === '—' ? '' : empleado.apellido,
+    cedula: /^PEND-[A-F0-9]{15}$/.test(empleado.cedula) ? '' : empleado.cedula,
+  };
+}
+
 function fechaReal(f: string): boolean {
   return FECHA.test(f) && new Date(`${f}T00:00:00Z`).toISOString().slice(0, 10) === f;
 }
@@ -37,7 +45,7 @@ function validarEmpleado(d: Partial<NuevoEmpleado>, completo: boolean): void {
 export async function listarEmpleados(env: Entorno, sesion: Sesion): Promise<Empleado[]> {
   const { sql, valores } = condicionAlcance(await alcanceNomina(env, sesion), 'local_id');
   const filas = await env.DB.prepare(`SELECT * FROM empleados WHERE ${sql} ORDER BY apellido, nombre`).bind(...valores).all<Empleado>();
-  return filas.results;
+  return filas.results.map(mostrarEmpleado);
 }
 
 export async function crearEmpleado(env: Entorno, sesion: Sesion, datos: NuevoEmpleado): Promise<Empleado> {
@@ -54,6 +62,15 @@ export async function crearEmpleado(env: Entorno, sesion: Sesion, datos: NuevoEm
     cargo: texto(datos.cargo),
     // Un trabajador independiente no tiene salario ni quincena: se le paga por día
     salario_base: independiente ? 0 : redondear2(Number(datos.salario_base)),
+    tarifa_diaria_eur: !independiente && datos.tarifa_diaria_eur != null ? redondear2(datos.tarifa_diaria_eur) : null,
+    pago_banco: independiente ? null : texto(datos.pago_banco) || null,
+    pago_documento: independiente ? null : texto(datos.pago_documento).toUpperCase() || null,
+    comision_por_venta: independiente ? null : texto(datos.comision_por_venta) || null,
+    pago_titular: independiente ? null : texto(datos.pago_titular) || null,
+    pago_telefono: independiente ? null : texto(datos.pago_telefono) || null,
+    pago_tipo_cuenta: independiente ? null : datos.pago_tipo_cuenta ?? null,
+    pago_numero_cuenta: independiente ? null : texto(datos.pago_numero_cuenta) || null,
+    referencia_semanal_eur: independiente || datos.referencia_semanal_eur == null ? null : redondear2(datos.referencia_semanal_eur),
     tipo: independiente ? 'INDEPENDIENTE' : 'FIJO',
     frecuencia_pago: independiente ? 'DIARIO' : 'QUINCENAL',
     estado: datos.estado ?? 'ACTIVO',
@@ -62,8 +79,8 @@ export async function crearEmpleado(env: Entorno, sesion: Sesion, datos: NuevoEm
   };
   try {
     await env.DB
-      .prepare('INSERT INTO empleados (id, local_id, nombre, apellido, cedula, cargo, salario_base, tipo, frecuencia_pago, estado, fecha_ingreso, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(fila.id, fila.local_id, fila.nombre, fila.apellido, fila.cedula, fila.cargo, fila.salario_base, fila.tipo, fila.frecuencia_pago, fila.estado, fila.fecha_ingreso, fila.created_at)
+      .prepare('INSERT INTO empleados (id, local_id, nombre, apellido, cedula, cargo, salario_base, tipo, frecuencia_pago, estado, fecha_ingreso, created_at, tarifa_diaria_eur, pago_banco, pago_documento, pago_telefono, pago_tipo_cuenta, pago_numero_cuenta, referencia_semanal_eur, pago_titular, comision_por_venta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(fila.id, fila.local_id, fila.nombre, fila.apellido, fila.cedula, fila.cargo, fila.salario_base, fila.tipo, fila.frecuencia_pago, fila.estado, fila.fecha_ingreso, fila.created_at, fila.tarifa_diaria_eur ?? null, fila.pago_banco ?? null, fila.pago_documento ?? null, fila.pago_telefono ?? null, fila.pago_tipo_cuenta ?? null, fila.pago_numero_cuenta ?? null, fila.referencia_semanal_eur ?? null, fila.pago_titular ?? null, fila.comision_por_venta ?? null)
       .run();
   } catch (err) {
     if (err instanceof Error && /UNIQUE constraint failed: empleados\.cedula/.test(err.message)) {
@@ -119,7 +136,7 @@ export async function asegurarEmpleadoPromotor(env: Entorno, sesion: Sesion, pro
 async function obtenerEmpleado(env: Entorno, id: string): Promise<Empleado> {
   const e = await env.DB.prepare('SELECT * FROM empleados WHERE id = ?').bind(id).first<Empleado>();
   if (!e) throw new ErrorApi(404, 'El trabajador no existe', 'no_existe');
-  return e;
+  return mostrarEmpleado(e);
 }
 
 export async function actualizarEmpleado(env: Entorno, sesion: Sesion, id: string, cambiosCrudos: Partial<NuevoEmpleado>): Promise<Empleado> {
@@ -139,6 +156,17 @@ export async function actualizarEmpleado(env: Entorno, sesion: Sesion, id: strin
   if (cambios.cedula !== undefined) valores.cedula = texto(cambios.cedula).toUpperCase();
   if (cambios.cargo !== undefined) valores.cargo = texto(cambios.cargo);
   if (cambios.salario_base !== undefined && actual.tipo === 'FIJO') valores.salario_base = redondear2(Number(cambios.salario_base));
+  if (actual.tipo === 'FIJO') {
+    if (cambios.tarifa_diaria_eur !== undefined) valores.tarifa_diaria_eur = cambios.tarifa_diaria_eur === null ? null : redondear2(cambios.tarifa_diaria_eur);
+    if (cambios.pago_banco !== undefined) valores.pago_banco = texto(cambios.pago_banco) || null;
+    if (cambios.comision_por_venta !== undefined) valores.comision_por_venta = texto(cambios.comision_por_venta) || null;
+    if (cambios.pago_titular !== undefined) valores.pago_titular = texto(cambios.pago_titular) || null;
+    if (cambios.pago_documento !== undefined) valores.pago_documento = texto(cambios.pago_documento).toUpperCase() || null;
+    if (cambios.pago_telefono !== undefined) valores.pago_telefono = texto(cambios.pago_telefono) || null;
+    if (cambios.pago_tipo_cuenta !== undefined) valores.pago_tipo_cuenta = cambios.pago_tipo_cuenta;
+    if (cambios.pago_numero_cuenta !== undefined) valores.pago_numero_cuenta = texto(cambios.pago_numero_cuenta) || null;
+    if (cambios.referencia_semanal_eur !== undefined) valores.referencia_semanal_eur = cambios.referencia_semanal_eur === null ? null : redondear2(cambios.referencia_semanal_eur);
+  }
   if (cambios.estado !== undefined) valores.estado = cambios.estado === 'INACTIVO' ? 'INACTIVO' : 'ACTIVO';
   if (cambios.local_id !== undefined) valores.local_id = cambios.local_id;
   if (cambios.fecha_ingreso !== undefined && fechaReal(cambios.fecha_ingreso)) valores.fecha_ingreso = cambios.fecha_ingreso;
@@ -208,6 +236,7 @@ export async function guardarPagoQuincenal(env: Entorno, sesion: Sesion, datos: 
   if (!empleado) throw new ErrorApi(404, 'El empleado no existe.', 'no_existe');
   if (!enAlcance(alcance, empleado.local_id)) throw new ErrorApi(403, 'No tienes permiso para registrar pagos en este local.', 'sin_permiso');
   if (empleado.tipo === 'INDEPENDIENTE') throw new ErrorApi(400, 'Un trabajador independiente se paga por día: usa su lista del día.', 'datos_invalidos');
+  if (empleado.tarifa_diaria_eur != null) throw new ErrorApi(409, 'Este empleado cobra por semana. Usa Pago semanal.', 'empleado_semanal');
   validarQuincena(datos.periodo);
 
   const existente = await env.DB
@@ -249,7 +278,7 @@ export async function generarPagosPendientes(env: Entorno, sesion: Sesion, perio
   validarQuincena(periodo);
   const { sql, valores } = condicionAlcance(alcance, 'local_id');
   const empleados = await env.DB
-    .prepare(`SELECT id, local_id, salario_base FROM empleados WHERE estado = 'ACTIVO' AND tipo = 'FIJO' AND ${sql}`)
+    .prepare(`SELECT id, local_id, salario_base FROM empleados WHERE estado = 'ACTIVO' AND tipo = 'FIJO' AND tarifa_diaria_eur IS NULL AND ${sql}`)
     .bind(...valores)
     .all<{ id: string; local_id: string; salario_base: number }>();
   const conPago = new Set(

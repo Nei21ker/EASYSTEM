@@ -181,7 +181,7 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
     mostrarExistencias = esGlobal(contexto.sesion.rol);
     $('iv-modo-pieza').classList.toggle('hidden', !mostrarExistencias);
     locales = lista;
-    if (veTodosLosLocales(contexto.sesion.rol)) {
+    if (veTodosLosLocales(contexto.sesion.rol, contexto.sesion.local_id)) {
       $('iv-bloque-local').classList.remove('hidden');
       const select = $<HTMLSelectElement>('iv-local');
       select.innerHTML = locales.map((l) => `<option value="${escaparHtml(l.id)}">${escaparHtml(l.nombre)}</option>`).join('');

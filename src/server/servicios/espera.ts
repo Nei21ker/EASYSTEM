@@ -13,7 +13,7 @@ import type { Entorno } from '../entorno';
 import { ErrorApi } from '../errores';
 import { nuevoId, redondear2 } from '../util';
 import { consultarPendientes } from './pendientes';
-import { descripcionDePendiente, normalizarItemsPendiente } from '../../utils/pendienteItems';
+import { descripcionDePendiente, normalizarItemsEspera } from '../../utils/pendienteItems';
 import type { NuevaEspera, Pendiente, PendienteItem } from '../../types/database.types';
 
 const ahora = () => new Date().toISOString();
@@ -54,9 +54,9 @@ export async function crearEspera(env: Entorno, sesion: Sesion, datos: NuevaEspe
   exigirRolDeVenta(sesion);
   if (!(await localAccesible(env, sesion, datos.localId))) throw new ErrorApi(403, 'No tienes acceso a ese local.', 'sin_permiso');
 
-  let lista: { producto_id: string; cantidad: number }[];
+  let lista: NuevaEspera['items'];
   try {
-    lista = normalizarItemsPendiente(datos.items);
+    lista = normalizarItemsEspera(datos.items);
   } catch (err) {
     throw new ErrorApi(400, err instanceof Error ? err.message : 'Los productos no son válidos.', 'datos_invalidos');
   }
@@ -67,39 +67,53 @@ export async function crearEspera(env: Entorno, sesion: Sesion, datos: NuevaEspe
   if (nota.length > 200) throw new ErrorApi(400, 'La nota es muy larga (máximo 200 caracteres).', 'datos_invalidos');
 
   // Cada producto debe existir y alcanzar: lo que hay en el local menos lo ya reservado por otras ventas en espera
-  const reservado = await reservadoPorEspera(env, datos.localId);
+  const reservado = await reservadoPorEspera(env, datos.localId, datos.esperaId);
   const items: PendienteItem[] = [];
   for (const l of lista) {
     const fila = await env.DB
       .prepare(
-        `SELECT p.id, p.nombre, p.referencia, p.codigo_barras, p.precio_venta, COALESCE(inv.stock_actual, 0) AS stock
+        `SELECT p.id, p.nombre, p.referencia, p.codigo_barras, p.precio_venta, p.control_por_cantidad, COALESCE(inv.stock_actual, 0) AS stock
            FROM productos p LEFT JOIN inventario_local inv ON inv.producto_id = p.id AND inv.local_id = ? WHERE p.id = ?`
       )
       .bind(datos.localId, l.producto_id)
-      .first<{ id: string; nombre: string; referencia: string | null; codigo_barras: string; precio_venta: number; stock: number }>();
+      .first<{ id: string; nombre: string; referencia: string | null; codigo_barras: string; precio_venta: number; control_por_cantidad: number; stock: number }>();
     if (!fila) throw new ErrorApi(400, 'Uno de los productos del carrito ya no existe en el inventario.', 'datos_invalidos');
     const libre = fila.stock - (reservado.get(fila.id) ?? 0);
     if (l.cantidad > libre) {
       throw new ErrorApi(409, `De «${fila.nombre}» solo quedan ${Math.max(0, libre)} sin reservar en este local.`, 'stock_insuficiente');
     }
-    items.push({ producto_id: fila.id, nombre: fila.nombre, codigo: fila.referencia ?? fila.codigo_barras, cantidad: l.cantidad, precio_unitario: redondear2(fila.precio_venta) });
+    if (fila.control_por_cantidad && l.unidades?.length) throw new ErrorApi(400, 'Ese producto se maneja por cantidad y no lleva códigos de pieza.', 'datos_invalidos');
+    items.push({ producto_id: fila.id, nombre: fila.nombre, codigo: fila.referencia ?? fila.codigo_barras, cantidad: l.cantidad, precio_unitario: redondear2(fila.precio_venta), unidades: l.unidades });
   }
   const monto = redondear2(items.reduce((s, i) => s + i.cantidad * i.precio_unitario, 0));
   const descripcion = descripcionDePendiente(items, nota ? `En espera: ${nota}` : 'En espera desde el POS').slice(0, 500);
 
-  const id = nuevoId();
+  const id = datos.esperaId ?? nuevoId();
   const db = env.DB;
-  await db.batch([
-    db
-      .prepare(
-        `INSERT INTO pendientes (id, local_id, tipo, promotor_id, promotor_cedula, promotor_nombre, promotor_telefono, promotor_banco, descripcion, monto_usd, creado_por, creado_por_nombre, fecha, items)
-         VALUES (?, ?, 'MERCANCIA', NULL, NULL, ?, NULL, NULL, ?, ?, ?, ?, ?, ?)`
+  const json = JSON.stringify(items);
+  // Se comprueba cada QR en la misma escritura, incluso si otra caja guarda la misma pieza al mismo tiempo.
+  const unidadesLibres = `
+    NOT EXISTS (
+      SELECT 1 FROM json_each(?) AS item, json_each(item.value, '$.unidades') AS qr
+      WHERE NOT EXISTS (
+        SELECT 1 FROM unidades_producto AS u WHERE u.codigo = qr.value AND u.local_id = ?
+          AND u.producto_id = json_extract(item.value, '$.producto_id') AND u.estado = 'DISPONIBLE'
+      ) OR EXISTS (
+        SELECT 1 FROM pendientes AS x, json_each(x.items) AS reservada, json_each(reservada.value, '$.unidades') AS codigo
+        WHERE x.local_id = ? AND x.id <> ? AND x.tipo = 'MERCANCIA' AND x.estado = 'PENDIENTE' AND codigo.value = qr.value
       )
-      .bind(id, datos.localId, quien || null, descripcion, monto, sesion.userId, sesion.nombre, ahora(), JSON.stringify(items)),
-    ...sentenciasCambio(db, ['pendientes'], datos.localId),
-  ]);
-  const creada = (await listarEspera(env, sesion, datos.localId)).find((x) => x.id === id);
-  return creada!;
+    )`;
+  const parametros = [json, datos.localId, datos.localId, id];
+  const escritura = datos.esperaId
+    ? db.prepare(`UPDATE pendientes SET promotor_nombre = ?, descripcion = ?, monto_usd = ?, items = ?
+        WHERE id = ? AND local_id = ? AND estado = 'PENDIENTE' AND tipo = 'MERCANCIA' AND items IS NOT NULL AND ${unidadesLibres}`)
+        .bind(quien || null, descripcion, monto, json, id, datos.localId, ...parametros)
+    : db.prepare(`INSERT INTO pendientes (id, local_id, tipo, promotor_nombre, descripcion, monto_usd, creado_por, creado_por_nombre, fecha, items)
+        SELECT ?, ?, 'MERCANCIA', ?, ?, ?, ?, ?, ?, ? WHERE ${unidadesLibres}`)
+        .bind(id, datos.localId, quien || null, descripcion, monto, sesion.userId, sesion.nombre, ahora(), json, ...parametros);
+  const [resultado] = await db.batch([escritura, ...sentenciasCambio(db, ['pendientes'], datos.localId)]);
+  if (!resultado.meta.changes) throw new ErrorApi(409, 'Una pieza dejó de estar disponible o ya está en otra venta en espera. Comprueba la venta y sus etiquetas.', 'unidad_reservada');
+  return (await listarEspera(env, sesion, datos.localId)).find((x) => x.id === id)!;
 }
 
 /** Suelta una venta en espera (el promotor no volvió o fue un error): deja de reservar el stock. No mueve nada. */

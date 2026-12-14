@@ -17,7 +17,8 @@
 const NO_ES_TEXTO = ['checkbox', 'radio', 'button', 'submit', 'file', 'range', 'color'];
 
 export function esCampoDeTexto(el: Element | null): el is HTMLElement {
-  return !!el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !NO_ES_TEXTO.includes((el as HTMLInputElement).type);
+  return !!el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)
+    && !NO_ES_TEXTO.includes((el as HTMLInputElement).type) && (el as HTMLElement).inputMode !== 'none';
 }
 
 let iniciado = false;

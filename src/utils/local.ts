@@ -15,6 +15,7 @@ export interface DatosLocal {
   sede?: string | null;
   direccion?: string | null;
   telefono?: string | null;
+  cashea_habilitado?: boolean;
 }
 
 export interface LocalNormalizado {

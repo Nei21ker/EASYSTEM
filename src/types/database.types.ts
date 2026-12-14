@@ -1,3 +1,4 @@
+import type { ColorLocal } from './apariencia';
 // Tipos manuales que reflejan supabase/schema.sql.
 // Si usas la CLI de Supabase, reemplaza este archivo con:
 //   npx supabase gen types typescript --local > src/types/database.types.ts
@@ -21,6 +22,8 @@ export type EstadoSuscripcion = 'ACTIVE' | 'SUSPENDED' | 'PAST_DUE';
 
 /** Local (sucursal) del negocio: tiene inventario, ventas y empleados propios. */
 export interface Local {
+  cashea_habilitado?: boolean;
+  color_interfaz?: ColorLocal;
   id: string;
   nombre: string;
   tipo: TipoLocal;
@@ -147,8 +150,11 @@ export interface UnidadProducto {
   local_id: string;
   codigo: string;
   estado: EstadoUnidad;
+  local_nombre?: string;
   created_at: string;
   vendida_en?: string | null;
+  /** Precio vigente incluido al consultar una etiqueta individual. */
+  precio_catalogo?: Pick<Producto, 'moneda_precio' | 'precio_bs' | 'precio_venta'>;
   /** Cuándo se imprimió su etiqueta; null = todavía no tiene etiqueta pegada */
   impresa_en?: string | null;
   /** Cuántas veces se volvió a imprimir su etiqueta después de la primera (se despegó, se perdió o salió mal) */
@@ -265,6 +271,8 @@ export interface VentaItem {
   precio_unitario: number;
   /** Precio de catálogo al momento de la venta; solo se guarda en las ventas de promotor, donde `precio_unitario` (lo que pagó el cliente) es mayor */
   precio_lista?: number;
+  /** Base para la comisión cuando coinciden un precio del local y uno de promotor. */
+  precio_local?: number;
   /** Quién fijó el precio distinto al del catálogo: "local" = la tienda cambió el precio (sin promotor ni comisión). Ausente = precio de promotor o descuento anteriores. Lo pone el servidor */
   precio_tipo?: 'local' | 'divisas';
   /** Solo con `precio_tipo = 'divisas'` (descuento por pagar en dólares en efectivo o Binance): lo que se le da al promotor POR UNIDAD. Lo firma la autorización y lo pone el servidor */
@@ -329,7 +337,16 @@ export interface ProductoCreadoRapido {
   prefijo_codigo?: string;
 }
 
+export interface DatosCashea {
+  orden: string;
+  inicial_usd: number;
+  financiado_usd: number;
+}
+
 export interface NuevaVenta {
+  cashea?: DatosCashea | null;
+  /** Identifica un cobro de caja que el servidor debe aplicar una sola vez, incluido su stock. */
+  operacion_pos?: { id: string; vendedor_id: string };
   fecha: string;
   /** Local donde se hizo la venta */
   local_id: string;
@@ -364,6 +381,7 @@ export interface NuevaVenta {
 }
 
 export interface Venta extends NuevaVenta {
+  revision_precio?: number;
   id: string;
   folio: number;
   vendedor_id?: string | null;
@@ -386,7 +404,7 @@ export interface Venta extends NuevaVenta {
  * misma cambia el precio (más caro o con descuento), sin promotor ni comisión; "divisas" = el cliente paga TODO en dólares en efectivo
  * (o Binance) y por eso el precio baja (p. ej. $12 → $10) y se anota cuánto de eso se le da al promotor (p. ej. $1 por unidad).
  */
-export type ModoPrecio = 'promotor' | 'local' | 'divisas';
+export type ModoPrecio = 'promotor' | 'local' | 'divisas' | 'mixto';
 
 /** Respuesta de pedir la autorización de precio (supervisor + contraseña) */
 export interface AutorizacionPrecio {
@@ -543,6 +561,8 @@ export interface PendienteItem {
   codigo: string | null;
   cantidad: number;
   precio_unitario: number;
+  /** Códigos de las piezas escaneadas en el POS al guardar la espera. */
+  unidades?: string[];
 }
 
 // --- Cambio de mercancía con otro local (Local Vidrios; migración 0025) ---
@@ -597,7 +617,8 @@ export interface NuevoIntercambio {
 /** Venta en espera: el carrito que se deja guardado; sale como mercancía pendiente con sus productos */
 export interface NuevaEspera {
   localId: string;
-  items: { producto_id: string; cantidad: number }[];
+  items: Pick<PendienteItem, 'producto_id' | 'cantidad' | 'unidades'>[];
+  esperaId?: string;
   /** Nombre (libre) de quien vendrá a pagar; opcional */
   promotor_nombre?: string | null;
   nota?: string | null;
@@ -621,16 +642,19 @@ export interface TasaCambio {
   tasa: number;
   created_at: string;
   registrado_nombre?: string | null;
+  correccion_manual?: 0 | 1;
 }
 
 export interface NuevaTasa {
   fecha: string;
   tasa: number;
   registrado_nombre?: string | null;
+  corregir_oficial?: boolean;
 }
 
 /** Devolución o cambio de producto sobre una venta (ver migración 0014). */
 export interface NuevaDevolucion {
+  cashea_ajuste?: string | null;
   fecha: string;
   /** Local de la venta devuelta (ahí vuelve el stock) */
   local_id: string;
@@ -769,6 +793,15 @@ export interface Empleado {
   cargo: string;
   /** Salario MENSUAL en dólares; cada quincena se paga la mitad (0 en un trabajador independiente) */
   salario_base: number;
+  tarifa_diaria_eur?: number | null;
+  pago_banco?: string | null;
+  pago_documento?: string | null;
+  pago_titular?: string | null;
+  comision_por_venta?: string | null;
+  pago_telefono?: string | null;
+  pago_tipo_cuenta?: 'CORRIENTE' | 'AHORRO' | null;
+  pago_numero_cuenta?: string | null;
+  referencia_semanal_eur?: number | null;
   tipo: TipoTrabajador;
   frecuencia_pago: 'QUINCENAL' | 'DIARIO';
   estado: EstadoEmpleado;
@@ -780,7 +813,7 @@ export interface Empleado {
 }
 
 export type NuevoEmpleado = Pick<Empleado, 'local_id' | 'nombre' | 'apellido' | 'cedula' | 'cargo' | 'salario_base'> &
-  Partial<Pick<Empleado, 'estado' | 'fecha_ingreso' | 'tipo' | 'frecuencia_pago'>>;
+  Partial<Pick<Empleado, 'estado' | 'fecha_ingreso' | 'tipo' | 'frecuencia_pago' | 'tarifa_diaria_eur' | 'pago_banco' | 'pago_documento' | 'pago_titular' | 'comision_por_venta' | 'pago_telefono' | 'pago_tipo_cuenta' | 'pago_numero_cuenta' | 'referencia_semanal_eur'>>;
 
 /**
  * Producto que un trabajador INDEPENDIENTE revendió en el día. Su ganancia es cantidad × (precio_vendido − precio_lista);
@@ -834,6 +867,17 @@ export type EstadoCuadre = 'ABIERTO' | 'CERRADO';
 export type TipoFotoCuadre = 'PAGO_MOVIL' | 'BINANCE' | 'EFECTIVO' | 'CIERRE_PUNTO';
 
 /** Lo que el sistema esperaba haber cobrado con un tipo de cobro ese día (neto de vuelto y reembolsos). */
+export interface VentaDelCuadre {
+  cashea?: DatosCashea | null;
+  folio: number;
+  fecha: string;
+  cliente: string | null;
+  vendedor: string | null;
+  referenciaPagoMovil: string | null;
+  productos: { nombre: string; cantidad: number }[];
+  pagos: PagoVenta[];
+}
+
 export interface EsperadoCuadre {
   metodo: MetodoPago;
   /** Ventas en las que se usó ese tipo de cobro */

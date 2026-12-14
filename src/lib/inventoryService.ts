@@ -15,54 +15,74 @@
 // reintentan automáticamente al reconectar, o manualmente con
 // sincronizarPendientes(). Ver ConnectionStatus.astro para el indicador de UI.
 import { modoServidor } from './modo';
+import { categoriaDeForros, UMBRAL_FORROS, type ConsultaCampanaStock } from '../utils/alertasStock';
+import * as deudasProveedoresDb from './db/deudasProveedores';
+import { fechaDeudaValida, fechaLimiteDeudas, MAX_ALERTAS_PROVEEDORES, montoProveedorEnCentavos } from '../utils/deudasProveedores';
+import type { AlertasDeudasProveedores, DeudaProveedor, NuevaDeudaProveedor, NuevoAbonoProveedor } from '../types/proveedores';
+import { puedeGuardarPrecioDeCaja } from './permisosPrecios';
+import type { ColorLocal } from '../types/apariencia';
 import { esErrorDeRed } from '../utils/red';
 import { normalizarPromotor, type PromotorNormalizado } from '../utils/promotor';
 import { CLIENTE_SIN_DATOS, clienteVacio } from '../utils/clienteSinDatos';
+import { prepararItemsDevueltos, type LineaDevuelta } from '../utils/devoluciones';
 import { descripcionInstalacionPromotor, hayInstalacionDelPromotor, instalacionDelPromotor, limpiarInstalacion, totalDeItems } from '../utils/instalacion';
-import { ErrorDeApi } from './api';
+import { prepararCashea } from '../utils/cashea';
+import { baseDatosSinConexion, ErrorDeApi, EVENTO_ESTADO_BASE_DATOS } from './api';
+import { guardarVentaPendiente, leerVentasPendientes, PREFIJO_VENTA_PENDIENTE, quitarVentaPendiente, type VentaPendiente } from './ventasPendientes';
 import { partirEnTandas } from '../utils/tandas';
 import type { ResultadoEliminacion } from './db/productos';
 import * as productosDb from './db/productos';
 import * as modelosDb from './db/modelos';
 import * as movimientosDb from './db/movimientos';
 import * as ventasDb from './db/ventas';
+import type { CorreccionPrecioVenta } from '../types/correccionPrecioVenta';
+import { precioDeVentaMixto } from '../utils/precioDeVentaMixto';
+import { CODIGO_TASA_CONFIRMADA, tasaProtegida } from '../utils/tasaBcv';
 import * as tasasDb from './db/tasas';
 import * as devolucionesDb from './db/devoluciones';
 import * as localesDb from './db/locales';
-import { normalizarLocalNuevo, type DatosLocal } from '../utils/local';
+import { nombreConSede, normalizarLocalNuevo, type DatosLocal } from '../utils/local';
 import * as ordenesDb from './db/ordenes';
-import type { RepuestoDisponible } from '../types/database.types';
+import type { NuevaEspera, RepuestoDisponible, VentaDelCuadre } from '../types/database.types';
 import { permiteOrigenRepuesto } from '../utils/origenRepuestos';
 import * as nominaDb from './db/nomina';
+import { LIMITE_RETIRO_LOCAL, MOTIVO_RETIRO_LOCAL, RETIRO_NO_COINCIDE, type ExistenciasConfirmadas } from '../utils/retiroLocal';
+import type { ResultadoRetiroLocal } from './db/productos';
+import type { DatosPagoSemanal, NominaSemanal, PagoSemanal } from '../types/nominaSemanal';
+import { descuentoGuardado, descuentosGuardados, fechaEuroSemana, horaCaracas, moverFechaNomina, pagoConDescuentos, semanaNomina } from '../utils/nominaSemanal';
 import * as unidadesDb from './db/unidades';
+import * as correccionesDb from './db/correcciones';
+import type { AltaCorreccion, ReingresoCorreccion } from '../types/correcciones';
+import { MOTIVO_ELIMINAR_UNIDAD, type UnidadParaEliminar } from '../utils/eliminarUnidad';
 import * as trasladosDb from './db/traslados';
 import * as cuadresDb from './db/cuadres';
 import * as clientesDb from './db/clientes';
 import type { ProductoConInventario } from './db/productos';
-import { esGerencia, esGlobal, listarUsuarios, veTodosLosLocales, leerSuscripcionesLocales, obtenerSesionActual, verificarSupervisorDemo, type SesionUsuario } from './auth';
+import { esGerencia, esGlobal, listarUsuarios, puedeElegirLocal, veTodosLosLocales, leerSuscripcionesLocales, obtenerSesionActual, verificarSupervisorDemo, type SesionUsuario } from './auth';
 import { $contextoLocal, type ContextoLocal } from '../stores/local';
-import { ALCANCE_TODOS, LOCAL_ACCESORIOS_ID, LOCAL_SERVICIO_TECNICO_ID, LOCAL_VIDRIOS_ID, localVigente, localesPorDefecto, agregarLocalesFaltantes } from './constantes-locales';
+import { ALCANCE_TODOS, LOCAL_ACCESORIOS_ID, LOCAL_SERVICIO_TECNICO_ID, LOCAL_VIDRIOS_ID, localVigente, localesPorDefecto, agregarLocalesFaltantes, puedeOperarLocalRestringido } from './constantes-locales';
 import type { MovimientoConProducto } from './db/movimientos';
+import { coincideBusquedaMovimiento, filtroDeTipo, offsetHistorialMovimientos, terminosBusquedaMovimientos, type FiltroHistorialMovimientos } from '../utils/movimientos';
 import { productosMock, modelosMock, movimientosMock, empleadosMock, promotoresMock } from './mock-data';
 import { pagoBaseQuincenal, totalPago, validarAjustes } from '../utils/nomina';
 import { imagenDemoParaProducto } from './imagenes-demo';
-import { construirCodigoUnidad, construirReferencia, esCodigoUnidad, esPrefijoValido, generarCodigosInternos, sugerirPrefijo } from '../utils/codigos';
-import { esperadoDelDia, problemaParaCerrar, rangoDelDia } from '../utils/cuadre';
+import { construirCodigoUnidad, construirReferencia, esCodigoUnidad, esPrefijoValido, generarCodigosInternos, normalizarCodigoUnidad, sugerirPrefijo } from '../utils/codigos';
+import { esperadoDelDia, problemaParaCerrar, rangoDelDia, ventaDelCuadre } from '../utils/cuadre';
 import { errorDeCobro, repartoDeCobro, repuestosDeOrdenUsd, validarPagosCobro } from '../utils/servicioTecnico';
 import { convertirABs, fechaLocalISO } from '../utils/format';
 import { normalizarNombre } from '../utils/altaRapida';
 import { esPorCantidad, UMBRAL_CLAVE_DANADOS } from '../utils/controlPorCantidad';
 import { errorCantidadCarga, mensajeSinPrecio, productoEnCarga, TIPO_LOCAL_CARGA } from '../utils/cargaInicial';
-import { errorPrecioBs, esMonedaPrecio, normalizarPrecioBs, tienePrecioEnBs, usdDesdeBs, type MonedaPrecio } from '../utils/precioBs';
+import { errorPrecioBs, esMonedaPrecio, normalizarPrecioBs, normalizarPreciosCaja, tienePrecioEnBs, usdDesdeBs, type CambioPrecioCaja, type GrupoPrecioFijoBs, type MonedaPrecio, type PrecioGuardadoCaja } from '../utils/precioBs';
 import * as mermasDb from './db/mermas';
 import * as promotoresDb from './db/promotores';
 import * as esperaDb from './db/espera';
 import * as inversionDb from './db/inversion';
 import * as intercambiosDb from './db/intercambios';
-import { claveProveedor, compararInversiones, limpiarNombreProveedor, mermaComoPerdida, tasaParaFecha, validarDatosInversion } from '../utils/inversion';
+import { claveProveedor, compararInversiones, diaDelNegocioDe, limpiarNombreProveedor, mermaComoPerdida, tasaParaFecha, validarDatosInversion } from '../utils/inversion';
 import type { DatosInversion, DatosProveedor, EstadoIntercambio, Intercambio, IntercambioItem, Inversion, NuevoIntercambio, PendienteItem, Proveedor, ProveedorResumen, TipoInversion } from '../types/database.types';
 import { ladosMovidos, normalizarContraparte, normalizarLineasIntercambio, valorDeItems, type LineaIntercambio } from '../utils/intercambio';
-import { descripcionDePendiente, normalizarItemsPendiente } from '../utils/pendienteItems';
+import { conservaUnidadesEnEspera, descripcionDePendiente, normalizarItemsEspera, normalizarItemsPendiente } from '../utils/pendienteItems';
 import { blobADataUrl, crearMiniatura } from '../utils/imagenes';
 import { esMetodoBolivares, incluyePagoMovil, METODOS_PAGO, METODOS_REEMBOLSO, METODOS_VUELTO, redondeoValido } from '../utils/pagos';
 import type { FilaImportacion } from './importador';
@@ -154,6 +174,7 @@ interface LocalDB {
   /** Nómina (personal y pagos quincenales); los navegadores con datos anteriores los reciben al leer */
   empleados?: Empleado[];
   nominas?: Nomina[];
+  pagosSemanales?: PagoSemanal[];
   /** Ya se pusieron las imágenes de prueba a los productos del Local Accesorios (una sola vez) */
   imagenesDemo?: boolean;
   /** Lista de lo que revendió cada trabajador independiente en un día (una por pago diario) */
@@ -174,6 +195,7 @@ interface LocalDB {
   /** Directorio de promotores y pendientes con ellos (mercancía que se llevaron y comisiones por pagar) */
   promotores?: Promotor[];
   pendientes?: Pendiente[];
+  deudasProveedores?: DeudaProveedor[];
   /** Cambios de mercancía con otro local (Local Vidrios) y su contador de folios */
   intercambios?: Intercambio[];
   intercambioFolio?: number;
@@ -490,7 +512,20 @@ const LS_CACHE_TASA = 'easystem:cache:tasa';
 const LS_COLA_TASAS = 'easystem:cola-tasas';
 const LS_CACHE_VENTAS = 'easystem:cache:ventas';
 const LS_CACHE_DEVOLUCIONES = 'easystem:cache:devoluciones';
+const LS_CACHE_UNIDADES_POS = 'easystem:cache:unidades-pos:';
+const LS_CACHE_ESPERA_POS = 'easystem:cache:espera-pos:';
 const EVENTO_CONEXION = 'easystem:conexion-cambio';
+let vendedorColaPos: string | undefined;
+let sincronizacionEnCurso: Promise<{ sincronizados: number; pendientes: number }> | undefined;
+const cobrosEnCurso = new Set<string>();
+
+function notificarColaPos(): void {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(EVENTO_CONEXION));
+}
+
+function envioPosIncierto(err: unknown): boolean {
+  return !(err instanceof ErrorDeApi) || err.status === 0 || err.status === 408 || err.status === 429 || err.status >= 500;
+}
 
 interface MovimientoPendiente {
   id: string;
@@ -512,6 +547,14 @@ function leerCache<T>(clave: string): T | null {
   } catch {
     return null;
   }
+}
+
+async function leerRegistrosCacheadosPorLocal<T extends { local_id?: string }>(clave: string): Promise<T[]> {
+  const sesion = await obtenerSesionActual();
+  if (!sesion) return [];
+  return (leerCache<T[]>(clave) ?? []).filter((fila) =>
+    puedeOperarLocalRestringido(fila.local_id ?? LOCAL_ACCESORIOS_ID, sesion.rol, sesion.id) &&
+    (sesion.rol !== 'utility' || !sesion.local_id || fila.local_id === sesion.local_id));
 }
 
 function guardarCache(clave: string, valor: unknown) {
@@ -553,7 +596,12 @@ function guardarColaTasas(cola: TasaCambio[]) {
 
 /** Ajusta el stock en caché (por local) restando/sumando los movimientos aún no sincronizados. */
 function aplicarPendientesAProductos(productos: ProductoConInventario[]): ProductoConInventario[] {
-  const pendientes = leerColaSync();
+  const pendientes = [
+    ...leerColaSync(),
+    ...leerVentasPendientes(vendedorColaPos).flatMap(({ venta }) =>
+      venta.items.map((item) => ({ producto_id: item.producto_id, tipo: 'SALIDA' as const, cantidad: item.cantidad, local_id: venta.local_id }))
+    ),
+  ];
   if (pendientes.length === 0) return productos;
 
   return productos.map((p) => {
@@ -604,13 +652,20 @@ function encolarMovimientoPendiente(input: {
 }
 
 /** Reintenta enviar al servidor los movimientos y registros de venta encolados mientras no había conexión. */
-export async function sincronizarPendientes(): Promise<{ sincronizados: number; pendientes: number }> {
+export function sincronizarPendientes(reintentarConflictos = true): Promise<{ sincronizados: number; pendientes: number }> {
+  sincronizacionEnCurso ??= enviarPendientes(reintentarConflictos).finally(() => { sincronizacionEnCurso = undefined; });
+  return sincronizacionEnCurso;
+}
+
+async function enviarPendientes(reintentarConflictos: boolean): Promise<{ sincronizados: number; pendientes: number }> {
   if (!modoServidor) return { sincronizados: 0, pendientes: 0 };
 
+  vendedorColaPos = (await obtenerSesionActual())?.id;
   const cola = leerColaSync();
   const colaVentas = leerColaVentas();
   const colaTasas = leerColaTasas();
-  if (cola.length === 0 && colaVentas.length === 0 && colaTasas.length === 0) return { sincronizados: 0, pendientes: 0 };
+  const colaPos = leerVentasPendientes(vendedorColaPos);
+  if (cola.length === 0 && colaVentas.length === 0 && colaTasas.length === 0 && colaPos.length === 0) return { sincronizados: 0, pendientes: 0 };
 
   let sincronizados = 0;
   const restantes: MovimientoPendiente[] = [];
@@ -650,6 +705,9 @@ export async function sincronizarPendientes(): Promise<{ sincronizados: number; 
     }
   }
   guardarColaTasas(tasasRestantes);
+  if (colaTasas.length !== tasasRestantes.length) {
+    window.dispatchEvent(new CustomEvent('easystem:datos-cambiaron', { detail: { tabla: 'tasas_cambio' } }));
+  }
 
   const ventasRestantes: NuevaVenta[] = [];
   for (const venta of colaVentas) {
@@ -666,19 +724,41 @@ export async function sincronizarPendientes(): Promise<{ sincronizados: number; 
   }
   guardarColaVentas(ventasRestantes);
 
-  return { sincronizados, pendientes: restantes.length + ventasRestantes.length + tasasRestantes.length };
+  for (const pendiente of colaPos) {
+    const { venta } = pendiente;
+    const { id } = venta.operacion_pos;
+    if (cobrosEnCurso.has(id) || (pendiente.error && !reintentarConflictos)) continue;
+    try {
+      const confirmada = await confirmarVentaPos(venta);
+      if (!confirmada) break;
+      sincronizados++;
+    } catch (err) {
+      if (err instanceof ErrorDeApi && err.status === 401) break;
+      if (leerVentasPendientes(vendedorColaPos).some((p) => p.venta.operacion_pos.id === id)) {
+        guardarVentaPendiente({ venta, error: err instanceof Error ? err.message : 'No se pudo sincronizar la venta.' });
+      }
+    }
+  }
+  notificarColaPos();
+  if (sincronizados) window.dispatchEvent(new Event('easystem:ventas-sincronizadas'));
+  return { sincronizados, pendientes: obtenerEstadoConexion().pendientes };
 }
 
 export interface EstadoConexion {
   online: boolean;
+  baseDatosIndisponible: boolean;
   pendientes: number;
+  enRevision: number;
   usaServidor: boolean;
 }
 
 export function obtenerEstadoConexion(): EstadoConexion {
+  const ventasPos = modoServidor ? leerVentasPendientes(vendedorColaPos) : [];
   return {
     online: typeof navigator === 'undefined' ? true : navigator.onLine,
-    pendientes: modoServidor ? leerColaSync().length + leerColaVentas().length + leerColaTasas().length : 0,
+    baseDatosIndisponible: modoServidor && baseDatosSinConexion(),
+    pendientes: modoServidor ? ventasPos.length + leerColaSync().length + leerColaVentas().length + leerColaTasas().length : 0,
+    enRevision: ventasPos.filter((p) => p.error).length,
     usaServidor: modoServidor,
   };
 }
@@ -687,21 +767,48 @@ export function obtenerEstadoConexion(): EstadoConexion {
 export function suscribirseAEstadoConexion(callback: (estado: EstadoConexion) => void): () => void {
   const notificar = () => callback(obtenerEstadoConexion());
   const alReconectar = async () => {
-    await sincronizarPendientes();
-    notificar();
+    try {
+      await sincronizarPendientes(false);
+    } catch (err) {
+      console.error('[EASYSTEM] No se pudo completar la sincronización.', err);
+    } finally {
+      notificar();
+    }
+  };
+  const alVolver = () => {
+    if (!document.hidden && navigator.onLine) void alReconectar();
+  };
+  const intervalo = modoServidor ? window.setInterval(() => {
+    const estado = obtenerEstadoConexion();
+    if (estado.pendientes > estado.enRevision) alVolver();
+  }, 30_000) : undefined;
+  const alCambiarAlmacenamiento = (evento: StorageEvent) => {
+    if (evento.key?.startsWith(PREFIJO_VENTA_PENDIENTE)) notificar();
   };
 
   window.addEventListener('online', notificar);
   window.addEventListener('online', alReconectar);
   window.addEventListener('offline', notificar);
   window.addEventListener(EVENTO_CONEXION, notificar);
+  window.addEventListener(EVENTO_ESTADO_BASE_DATOS, notificar);
+  window.addEventListener('storage', alCambiarAlmacenamiento);
+  document.addEventListener('visibilitychange', alVolver);
   notificar();
+  if (modoServidor) void obtenerSesionActual().then((sesion) => {
+    vendedorColaPos = sesion?.id;
+    notificar();
+    alVolver();
+  }).catch(() => {});
 
   return () => {
     window.removeEventListener('online', notificar);
     window.removeEventListener('online', alReconectar);
     window.removeEventListener('offline', notificar);
     window.removeEventListener(EVENTO_CONEXION, notificar);
+    window.removeEventListener(EVENTO_ESTADO_BASE_DATOS, notificar);
+    window.removeEventListener('storage', alCambiarAlmacenamiento);
+    document.removeEventListener('visibilitychange', alVolver);
+    window.clearInterval(intervalo);
   };
 }
 
@@ -715,7 +822,8 @@ export function suscribirseAEstadoConexion(callback: (estado: EstadoConexion) =>
 // La base de datos vuelve a imponer lo mismo con RLS.
 // ----------------------------------------------------------------------------
 const LS_LOCAL_ACTIVO = 'easystem:local-activo';
-const LS_CACHE_LOCALES = 'easystem:cache:locales';
+const LS_CACHE_LOCALES_ANTERIOR = 'easystem:cache:locales';
+const LS_CACHE_LOCALES = 'easystem:cache:locales:v2';
 
 let contextoPromesa: Promise<ContextoLocal | null> | null = null;
 
@@ -723,7 +831,10 @@ export async function listarLocales(): Promise<Local[]> {
   // Modo LocalStorage: el estado de suscripción simulado (lo cambia el super_admin) se mezcla con los locales
   if (!modoServidor) {
     const suscripciones = leerSuscripcionesLocales();
-    return leerDB().locales.map((l) => ({ ...l, ...suscripciones[l.id] }));
+    const sesion = await obtenerSesionActual();
+    return leerDB().locales
+      .filter(l => sesion?.rol !== 'encargado_barquicenter' || puedeOperarLocalRestringido(l.id, sesion.rol, sesion.id))
+      .map(l => ({ ...l, ...suscripciones[l.id] }));
   }
 
   try {
@@ -732,8 +843,31 @@ export async function listarLocales(): Promise<Local[]> {
     return locales;
   } catch (err) {
     if (!esErrorDeRed(err)) throw err;
-    return leerCache<Local[]>(LS_CACHE_LOCALES) ?? [];
+    const cache = leerCache<Local[]>(LS_CACHE_LOCALES) ?? (leerCache<Local[]>(LS_CACHE_LOCALES_ANTERIOR) ?? []).map(local =>
+      local.color_interfaz === 'amarillo' ? { ...local, color_interfaz: 'marron' } : local);
+    const sesion = await obtenerSesionActual();
+    return cache.filter(l => sesion?.rol !== 'encargado_barquicenter' || puedeOperarLocalRestringido(l.id, sesion.rol, sesion.id));
   }
+}
+
+export async function cambiarColorLocal(id: string, color: ColorLocal): Promise<void> {
+  const contexto = await obtenerContextoLocal();
+  if (!esGlobal(contexto?.sesion.rol) || contexto?.local?.id !== id) {
+    throw new Error('Selecciona un local y entra con una cuenta de administrador o gerente.');
+  }
+  const localActivo = contexto.local;
+  if (modoServidor) {
+    await localesDb.cambiarColorLocal(id, color);
+    const cache = leerCache<Local[]>(LS_CACHE_LOCALES);
+    if (cache) guardarCache(LS_CACHE_LOCALES, cache.map(l => l.id === id ? { ...l, color_interfaz: color } : l));
+  } else {
+    const db = leerDB();
+    const local = db.locales.find(l => l.id === id);
+    if (!local) throw new Error('Ese local no existe.');
+    local.color_interfaz = color;
+    guardarDB(db);
+  }
+  localActivo.color_interfaz = color;
 }
 
 /** Edita nombre, tipo, sede, dirección y teléfono de un local (solo administrador). */
@@ -755,6 +889,7 @@ export async function actualizarLocal(id: string, datos: DatosLocal): Promise<Lo
   const repetido = completos.find((l) => l.id !== id && l.nombre.trim().toLowerCase() === limpio.nombre.toLowerCase());
   if (repetido) throw new Error(`Ya existe un local llamado «${repetido.nombre}».`);
   Object.assign(local, { nombre: limpio.nombre, tipo: limpio.tipo, sede: limpio.sede, direccion: limpio.direccion, telefono: limpio.telefono });
+  if (datos.cashea_habilitado !== undefined) local.cashea_habilitado = datos.cashea_habilitado;
   db.locales = completos;
   guardarDB(db);
   contextoPromesa = null;
@@ -775,7 +910,7 @@ export async function crearLocal(datos: DatosLocal): Promise<Local> {
   const db = leerDB();
   const repetido = db.locales.find((l) => l.nombre.trim().toLowerCase() === limpio.nombre.toLowerCase());
   if (repetido) throw new Error(`Ya existe un local llamado «${repetido.nombre}».`);
-  const local: Local = { id: generarId(), nombre: limpio.nombre, tipo: limpio.tipo, sede: limpio.sede, direccion: limpio.direccion, telefono: limpio.telefono, activo: true, created_at: new Date().toISOString() };
+  const local: Local = { id: generarId(), nombre: limpio.nombre, tipo: limpio.tipo, sede: limpio.sede, direccion: limpio.direccion, telefono: limpio.telefono, activo: true, created_at: new Date().toISOString(), cashea_habilitado: datos.cashea_habilitado ?? false };
   db.locales.push(local);
   guardarDB(db);
   contextoPromesa = null;
@@ -786,9 +921,11 @@ async function cargarContexto(): Promise<ContextoLocal | null> {
   const sesion = await obtenerSesionActual();
   if (!sesion) return null;
 
-  const locales = await listarLocales();
+  const locales = (await listarLocales()).filter((l) =>
+    (sesion.rol !== 'utility' || !sesion.local_id || l.id === sesion.local_id) &&
+    (sesion.rol === 'contador' || puedeOperarLocalRestringido(l.id, sesion.rol, sesion.id)));
   let alcance: string | null;
-  if (veTodosLosLocales(sesion.rol)) {
+  if (puedeElegirLocal(sesion.rol, sesion.local_id)) {
     let guardado: string | null = null;
     try {
       guardado = localStorage.getItem(LS_LOCAL_ACTIVO);
@@ -797,10 +934,9 @@ async function cargarContexto(): Promise<ContextoLocal | null> {
     }
     // Al gerente y al supervisor un local suspendido no les devuelve nada, así que no se puede elegir: vuelve a "Todos".
     // El administrador entra a cualquier local, aunque esté suspendido.
-    alcance =
-      guardado && (guardado === ALCANCE_TODOS || locales.some((l) => l.id === guardado && (sesion.rol === 'administrador' || localVigente(l))))
-        ? guardado
-        : ALCANCE_TODOS;
+    const todos = veTodosLosLocales(sesion.rol, sesion.local_id);
+    alcance = locales.some(l => l.id === guardado && (sesion.rol === 'administrador' || localVigente(l)))
+      ? guardado : todos ? ALCANCE_TODOS : locales.find(localVigente)?.id ?? null;
   } else {
     alcance = sesion.local_id && locales.some((l) => l.id === sesion.local_id) ? sesion.local_id : null;
   }
@@ -822,8 +958,9 @@ export function obtenerContextoLocal(): Promise<ContextoLocal | null> {
  */
 export function cambiarLocalActivo(alcance: string): void {
   const contexto = $contextoLocal.get();
-  if (!veTodosLosLocales(contexto?.sesion.rol)) return;
-  if (alcance !== ALCANCE_TODOS && !contexto.locales.some((l) => l.id === alcance)) return;
+  if (!contexto || !puedeElegirLocal(contexto.sesion.rol, contexto.sesion.local_id)) return;
+  if (alcance === ALCANCE_TODOS ? !veTodosLosLocales(contexto.sesion.rol, contexto.sesion.local_id)
+    : !contexto.locales.some(l => l.id === alcance && (contexto.sesion.rol === 'administrador' || localVigente(l)))) return;
   try {
     localStorage.setItem(LS_LOCAL_ACTIVO, alcance);
   } catch {
@@ -867,6 +1004,17 @@ async function exigirLocal(accion: string): Promise<string> {
  */
 let productosEnVuelo: Promise<ProductoConInventario[]> | null = null;
 
+async function leerProductosCacheados(): Promise<ProductoConInventario[]> {
+  const sesion = await obtenerSesionActual();
+  const productos = leerCache<ProductoConInventario[]>(LS_CACHE_PRODUCTOS) ?? [];
+  if (!sesion) return [];
+  return productos.map((p) => ({
+    ...p,
+    inventario: p.inventario.filter((fila) => puedeOperarLocalRestringido(fila.local_id, sesion.rol, sesion.id) &&
+      (sesion.rol !== 'utility' || !sesion.local_id || fila.local_id === sesion.local_id)),
+  }));
+}
+
 async function listarProductosCrudos(): Promise<ProductoConInventario[]> {
   if (!modoServidor) {
     const db = leerDB();
@@ -888,7 +1036,11 @@ async function listarProductosCrudos(): Promise<ProductoConInventario[]> {
   } catch (err) {
     if (!esErrorDeRed(err)) throw err;
     console.warn('[EASYSTEM] Sin conexión con el servidor; usando el catálogo guardado localmente.', err);
-    return aplicarPendientesAProductos(leerCache<ProductoConInventario[]>(LS_CACHE_PRODUCTOS) ?? []);
+    const productos = await leerProductosCacheados();
+    const tasa = leerCache<TasaCambio>(LS_CACHE_TASA)?.tasa;
+    return aplicarPendientesAProductos(tasa && tasa > 0
+      ? productos.map((p) => tienePrecioEnBs(p) ? { ...p, precio_venta: usdDesdeBs(p.precio_bs!, tasa) } : p)
+      : productos);
   }
 }
 
@@ -937,7 +1089,7 @@ export async function obtenerProductoPorCodigoBarras(codigoBarras: string): Prom
       crudo = await productosDb.obtenerProductoPorCodigoBarras(codigoBarras);
     } catch (err) {
       if (!esErrorDeRed(err)) throw err;
-      const cache = aplicarPendientesAProductos(leerCache<ProductoConInventario[]>(LS_CACHE_PRODUCTOS) ?? []);
+      const cache = aplicarPendientesAProductos(await leerProductosCacheados());
       crudo = cache.find((p) => p.codigo_barras === codigoBarras) ?? null;
     }
   }
@@ -952,20 +1104,26 @@ export async function obtenerProductoPorCodigoBarras(codigoBarras: string): Prom
  * En modo servidor necesita conexión: no hay copia local de las unidades.
  */
 export async function listarUnidades(
-  opciones: { productoId?: string; estado?: UnidadProducto['estado']; sinImprimir?: boolean; codigos?: string[]; localId?: string } = {}
+  opciones: { productoId?: string; estado?: UnidadProducto['estado']; sinBajas?: boolean; sinImprimir?: boolean; codigos?: string[]; localId?: string; desdeCodigo?: string; limite?: number } = {}
 ): Promise<UnidadProducto[]> {
   // `localId` fuerza un local concreto (p. ej. el que se eligió en Mercancía) en vez del local activo del encabezado
   const alcance: Alcance = opciones.localId ? { todos: false, localId: opciones.localId } : await alcanceActual();
   if (!modoServidor) {
     const codigos = opciones.codigos ? new Set(opciones.codigos) : null;
-    return (leerDB().unidades ?? []).filter(
+    const unidades = (leerDB().unidades ?? []).filter(
       (u) =>
         (alcance.todos || u.local_id === alcance.localId) &&
+        (opciones.desdeCodigo === undefined || u.codigo > opciones.desdeCodigo) &&
         (!opciones.productoId || u.producto_id === opciones.productoId) &&
         (!opciones.estado || u.estado === opciones.estado) &&
+        (!opciones.sinBajas || u.estado !== 'BAJA') &&
+        (opciones.estado !== 'BAJA' || !!u.baja_en) &&
         (!opciones.sinImprimir || !u.impresa_en) &&
         (!codigos || codigos.has(u.codigo))
     );
+    if (opciones.desdeCodigo !== undefined) unidades.sort((a, b) => a.codigo.localeCompare(b.codigo));
+    else if (opciones.estado === 'BAJA') unidades.sort((a, b) => (b.baja_en ?? '').localeCompare(a.baja_en ?? ''));
+    return opciones.limite ? unidades.slice(0, opciones.limite) : unidades;
   }
   const { codigos, localId: _localId, ...resto } = opciones;
   if (!codigos) return unidadesDb.listarUnidades({ ...resto, localId: alcance.localId });
@@ -978,9 +1136,87 @@ export async function listarUnidades(
 }
 
 /** La unidad con ese código (de cualquier local que el usuario pueda ver), o null si no existe. */
-export async function obtenerUnidadPorCodigo(codigo: string): Promise<UnidadProducto | null> {
-  if (!modoServidor) return (leerDB().unidades ?? []).find((u) => u.codigo === codigo) ?? null;
-  return unidadesDb.obtenerUnidadPorCodigo(codigo);
+export function listarCorrecciones(localId: string) {
+  return correccionesDb.listar(localId);
+}
+
+export function retirarParaCorreccion(localId: string, codigos: string[]) {
+  return correccionesDb.retirar(localId, codigos);
+}
+
+export function crearProductoDeCorreccion(datos: AltaCorreccion) {
+  return correccionesDb.crear(datos);
+}
+
+export function reingresarCorreccion(datos: ReingresoCorreccion) {
+  return correccionesDb.reingresar(datos);
+}
+
+export async function obtenerUnidadPorCodigo(codigo: string, ubicar = false): Promise<UnidadProducto | null> {
+  if (modoServidor) return unidadesDb.obtenerUnidadPorCodigo(codigo, ubicar);
+  const db = leerDB();
+  const unidad = (db.unidades ?? []).find(u => u.codigo === codigo) ?? null;
+  if (!unidad || !ubicar) return unidad;
+  const local = db.locales.find(l => l.id === unidad.local_id);
+  return local ? { ...unidad, local_nombre: nombreConSede(local) } : unidad;
+}
+
+/** Descarga un índice compacto de las etiquetas disponibles de este local para la caja. */
+let preparacionEtiquetasPos: Promise<void> | undefined;
+
+export function prepararEtiquetasPos(): Promise<void> {
+  preparacionEtiquetasPos ??= descargarEtiquetasPos().finally(() => { preparacionEtiquetasPos = undefined; });
+  return preparacionEtiquetasPos;
+}
+
+async function descargarEtiquetasPos(): Promise<void> {
+  if (!modoServidor || !navigator.onLine) return;
+  const contexto = await obtenerContextoLocal();
+  if (!contexto?.local) return;
+  const localId = contexto.local.id;
+  const indice: Record<string, string> = Object.create(null);
+  let desdeCodigo = '';
+  for (;;) {
+    const pagina = await unidadesDb.listarUnidades({ estado: 'DISPONIBLE', localId, desdeCodigo });
+    if (!pagina.length) break;
+    for (const unidad of pagina) indice[unidad.codigo] = unidad.producto_id;
+    desdeCodigo = pagina[pagina.length - 1].codigo;
+  }
+  localStorage.setItem(LS_CACHE_UNIDADES_POS + contexto.sesion.id + ':' + localId, JSON.stringify(indice));
+}
+
+export async function listarEsperaParaPos(): Promise<Pendiente[]> {
+  if (!modoServidor) return listarEspera();
+  const contexto = await obtenerContextoLocal();
+  if (!contexto?.local) return [];
+  const clave = LS_CACHE_ESPERA_POS + contexto.sesion.id + ':' + contexto.local.id;
+  try {
+    const espera = await listarEspera();
+    guardarCache(clave, espera);
+    return espera;
+  } catch (err) {
+    if (!esErrorDeRed(err)) throw err;
+    return leerCache<Pendiente[]>(clave) ?? [];
+  }
+}
+
+export async function obtenerUnidadParaPos(codigo: string): Promise<UnidadProducto | null> {
+  if (!modoServidor) return obtenerUnidadPorCodigo(codigo, true);
+  const contexto = await obtenerContextoLocal();
+  if (!contexto?.local) return null;
+  const local = contexto.local.id;
+  const vendedor = contexto.sesion.id;
+  const enCola = leerVentasPendientes(vendedor).some(({ venta }) => venta.items.some((item) => item.unidades?.includes(codigo)));
+  if (enCola) throw new Error('Esta pieza ya está en una venta pendiente de sincronizar.');
+  try {
+    return await obtenerUnidadPorCodigo(codigo, true);
+  } catch (err) {
+    if (!esErrorDeRed(err)) throw err;
+    const indice = leerCache<Record<string, string>>(LS_CACHE_UNIDADES_POS + vendedor + ':' + local);
+    const producto = indice && Object.hasOwn(indice, codigo) ? indice[codigo] : undefined;
+    if (!producto) return null;
+    return { codigo, producto_id: producto, local_id: local, estado: 'DISPONIBLE' } as UnidadProducto;
+  }
 }
 
 /** Anota que ya se imprimieron las etiquetas de esas unidades (así "etiquetas pendientes" no vuelve a ofrecerlas); con `reimpresion`, que se volvieron a imprimir. */
@@ -1034,7 +1270,8 @@ async function sesionDeMercancia(): Promise<SesionUsuario> {
   return sesion;
 }
 
-const puedeEnLocal = (sesion: SesionUsuario, localId: string) => veTodosLosLocales(sesion.rol) || sesion.local_id === localId;
+const puedeEnLocal = (sesion: SesionUsuario, localId: string) =>
+  puedeOperarLocalRestringido(localId, sesion.rol, sesion.id) && (puedeElegirLocal(sesion.rol, sesion.local_id) || sesion.local_id === localId);
 
 /** Mueve el stock de un local con un movimiento (demo). Las piezas ya cambiaron de estado: aquí solo se cuenta y se anota. */
 function movimientoDemo(db: LocalDB, tipo: TipoMovimiento, productoId: string, localId: string, codigos: string[], motivo: string): void {
@@ -1070,14 +1307,70 @@ export async function listarTraslados(estado?: EstadoTraslado): Promise<Traslado
   const sesion = await sesionDeMercancia();
   if (!modoServidor) {
     return (leerDB().traslados ?? [])
-      .filter((t) => (!estado || t.estado === estado) && (veTodosLosLocales(sesion.rol) || t.origen_local_id === sesion.local_id || t.destino_local_id === sesion.local_id))
+      .filter(t => (!estado || t.estado === estado) && (sesion.rol === 'encargado_barquicenter'
+        ? puedeEnLocal(sesion, t.origen_local_id) && puedeEnLocal(sesion, t.destino_local_id)
+        : veTodosLosLocales(sesion.rol, sesion.local_id) || t.origen_local_id === sesion.local_id || t.destino_local_id === sesion.local_id))
       .sort((a, b) => b.folio - a.folio);
   }
   return trasladosDb.listarTraslados(estado);
 }
 
-/** El local de origen despacha: las piezas quedan EN_TRANSITO y su stock sale del origen. Necesita conexión (no se encola). */
-export async function despacharTraslado(datos: { origenLocalId: string; destinoLocalId: string; codigos: string[]; cantidades?: { producto_id: string; cantidad: number }[]; notas?: string }): Promise<Traslado> {
+type DatosTraslado = Parameters<typeof trasladosDb.despacharTraslado>[0];
+
+export async function corregirDestinoTraslado(id: string, destinoAnterior: string, destinoNuevo: string): Promise<Traslado> {
+  const sesion = await sesionDeMercancia();
+  if (!esGlobal(sesion.rol)) throw new Error('Solo un administrador o gerente puede cambiar el destino de un traslado.');
+  if (modoServidor) return trasladosDb.corregirDestinoTraslado(id, destinoAnterior, destinoNuevo);
+
+  const db = leerDB();
+  const t = (db.traslados ?? []).find((traslado) => traslado.id === id);
+  if (!t) throw new Error('Ese traslado no existe.');
+  if (t.estado === 'ANULADO') throw new Error('El traslado se anuló y la mercancía volvió al origen.');
+  if (destinoNuevo === t.origen_local_id) throw new Error('El destino debe ser distinto al local de origen.');
+  if (t.destino_local_id === destinoNuevo) return t;
+  if (t.destino_local_id !== destinoAnterior) throw new Error('El destino ya cambió. Actualiza el traslado antes de editarlo.');
+  const destino = db.locales.find((l) => l.id === destinoNuevo && localVigente(l));
+  if (!destino) throw new Error('El nuevo destino no está disponible para recibir mercancía.');
+
+  const unidades = new Map((db.unidades ?? []).map((u) => [u.codigo, u]));
+  const recibidas = t.unidades.filter((u) => u.recibida_en);
+  const piezas = recibidas.map((u) => {
+    const pieza = unidades.get(u.codigo);
+    if (pieza?.estado !== 'DISPONIBLE' || pieza.local_id !== destinoAnterior || pieza.producto_id !== u.producto_id) {
+      throw new Error('Alguna pieza ya no está disponible en el destino anterior.');
+    }
+    return pieza;
+  });
+  const cantidades = (t.cantidades ?? []).filter((c) => c.recibida > 0);
+  const stock = (productoId: string) => db.inventario.find((i) => i.local_id === destinoAnterior && i.producto_id === productoId)?.stock_actual ?? 0;
+  const grupos = porProducto(piezas);
+  if (cantidades.some((c) => stock(c.producto_id) < c.recibida) || [...grupos].some(([productoId, codigos]) => stock(productoId) < codigos.length)) {
+    throw new Error('Stock insuficiente en el destino anterior para corregir el traslado.');
+  }
+
+  const motivo = `Corrección de destino del traslado ${folioTraslado(t.folio)} · ${t.destino_nombre ?? 'Destino anterior'} → ${destino.nombre} · ${sesion.nombre}`;
+  for (const [productoId, codigos] of grupos) {
+    movimientoDemo(db, 'TRASLADO_SALIDA', productoId, destinoAnterior, codigos, motivo);
+    movimientoDemo(db, 'TRASLADO_ENTRADA', productoId, destinoNuevo, codigos, motivo);
+  }
+  for (const c of cantidades) {
+    moverCantidadDemo(db, 'TRASLADO_SALIDA', c.producto_id, destinoAnterior, c.recibida, motivo);
+    moverCantidadDemo(db, 'TRASLADO_ENTRADA', c.producto_id, destinoNuevo, c.recibida, motivo);
+  }
+  for (const pieza of piezas) pieza.local_id = destinoNuevo;
+  t.destino_local_id = destinoNuevo;
+  t.destino_nombre = destino.nombre;
+  guardarDB(db);
+  return t;
+}
+
+/** Desde Mercancía, el stock queda disponible en el destino al confirmar. */
+export function trasladarMercancia(datos: DatosTraslado): Promise<Traslado> {
+  return despacharTraslado(datos, true);
+}
+
+/** Mantiene el flujo por etapas para los datos de demostración anteriores. */
+export async function despacharTraslado(datos: DatosTraslado, directo = false): Promise<Traslado> {
   const sesion = await sesionDeMercancia();
   if (modoServidor) return trasladosDb.despacharTraslado(datos);
 
@@ -1092,6 +1385,11 @@ export async function despacharTraslado(datos: { origenLocalId: string; destinoL
   const destino = db.locales.find((l) => l.id === datos.destinoLocalId);
   const origen = db.locales.find((l) => l.id === datos.origenLocalId);
   if (!destino || !origen) throw new Error('El local de destino no existe.');
+  const anterior = directo && datos.operacionId ? db.traslados?.find(t => t.id === datos.operacionId) : undefined;
+  if (anterior) return anterior;
+  if (directo && (!localVigente(destino) || !puedeOperarLocalRestringido(destino.id, sesion.rol, sesion.id))) {
+    throw new Error('El local de destino no está disponible para recibir mercancía.');
+  }
 
   const unidades = datos.codigos.map((c) => (db.unidades ?? []).find((u) => u.codigo === c));
   if (unidades.some((u) => !u || u.estado !== 'DISPONIBLE' || u.local_id !== datos.origenLocalId)) {
@@ -1105,7 +1403,7 @@ export async function despacharTraslado(datos: { origenLocalId: string; destinoL
     if (!esPorCantidad(p)) throw new Error(`«${p.nombre}» se controla con etiqueta por pieza: escanea sus piezas en vez de pasar la cantidad.`);
     const hay = db.inventario.find((i) => i.local_id === datos.origenLocalId && i.producto_id === p.id)?.stock_actual ?? 0;
     if (hay < l.cantidad) throw new Error(`No alcanza el stock de «${p.nombre}» en este local (hay ${hay}, pides ${l.cantidad}).`);
-    lineas.push({ producto_id: p.id, producto_nombre: p.nombre, cantidad: l.cantidad, recibida: 0, devuelta: 0 });
+    lineas.push({ producto_id: p.id, producto_nombre: p.nombre, cantidad: l.cantidad, recibida: directo ? l.cantidad : 0, devuelta: 0 });
   }
   const traslados = db.traslados ?? (db.traslados = []);
   const folio = traslados.reduce((m, t) => Math.max(m, t.folio), 0) + 1;
@@ -1114,22 +1412,31 @@ export async function despacharTraslado(datos: { origenLocalId: string; destinoL
     movimientoDemo(db, 'TRASLADO_SALIDA', productoId, datos.origenLocalId, codigos, `Traslado ${folioTraslado(folio)} → ${destino.nombre}`);
   }
   for (const l of lineas) moverCantidadDemo(db, 'TRASLADO_SALIDA', l.producto_id, datos.origenLocalId, l.cantidad, `Traslado ${folioTraslado(folio)} → ${destino.nombre}`);
-  for (const u of piezas) u.estado = 'EN_TRANSITO';
+  const ahora = new Date().toISOString();
+  if (directo) {
+    const motivo = `Traslado ${folioTraslado(folio)} desde ${origen.nombre}`;
+    for (const [productoId, codigos] of porProducto(piezas)) movimientoDemo(db, 'TRASLADO_ENTRADA', productoId, destino.id, codigos, motivo);
+    for (const l of lineas) moverCantidadDemo(db, 'TRASLADO_ENTRADA', l.producto_id, destino.id, l.cantidad, motivo);
+  }
+  for (const u of piezas) {
+    u.estado = directo ? 'DISPONIBLE' : 'EN_TRANSITO';
+    if (directo) u.local_id = destino.id;
+  }
   const traslado: Traslado = {
-    id: generarId(),
+    id: (directo && datos.operacionId) || generarId(),
     folio,
     origen_local_id: datos.origenLocalId,
     destino_local_id: datos.destinoLocalId,
     origen_nombre: origen.nombre,
     destino_nombre: destino.nombre,
-    estado: 'EN_TRANSITO',
-    creado_en: new Date().toISOString(),
+    estado: directo ? 'RECIBIDO' : 'EN_TRANSITO',
+    creado_en: ahora,
     enviado_por: sesion.nombre,
-    recibido_en: null,
+    recibido_en: directo ? ahora : null,
     recibido_por: null,
-    cerrado_en: null,
+    cerrado_en: directo ? ahora : null,
     notas: notas || null,
-    unidades: piezas.map((u) => ({ codigo: u.codigo, producto_id: u.producto_id, producto_nombre: nombres.get(u.producto_id) ?? 'Producto', recibida_en: null, devuelta_en: null })),
+    unidades: piezas.map((u) => ({ codigo: u.codigo, producto_id: u.producto_id, producto_nombre: nombres.get(u.producto_id) ?? 'Producto', recibida_en: directo ? ahora : null, devuelta_en: null })),
     cantidades: lineas,
   };
   traslados.unshift(traslado);
@@ -1148,6 +1455,7 @@ export async function recibirTraslado(trasladoId: string, codigos: string[], can
   const t = (db.traslados ?? []).find((x) => x.id === trasladoId);
   if (!t) throw new Error('Ese traslado no existe.');
   if (!puedeEnLocal(sesion, t.destino_local_id)) throw new Error('Solo el local de destino puede recibir este traslado.');
+  if (sesion.rol === 'encargado_barquicenter' && !puedeEnLocal(sesion, t.origen_local_id)) throw new Error('Solo puedes recibir traslados entre los dos locales de Barquicenter.');
   if (t.estado !== 'EN_TRANSITO') throw new Error(`El traslado ${folioTraslado(t.folio)} ya está cerrado.`);
   for (const codigo of codigos) {
     const u = t.unidades.find((x) => x.codigo === codigo);
@@ -1198,6 +1506,9 @@ export async function cerrarTraslado(trasladoId: string): Promise<Traslado> {
   const t = (db.traslados ?? []).find((x) => x.id === trasladoId);
   if (!t) throw new Error('Ese traslado no existe.');
   if (!puedeEnLocal(sesion, t.origen_local_id) && !puedeEnLocal(sesion, t.destino_local_id)) throw new Error('Solo el local de origen o el de destino pueden cerrar este traslado.');
+  if (sesion.rol === 'encargado_barquicenter' && ![t.origen_local_id, t.destino_local_id].every(id => puedeEnLocal(sesion, id))) {
+    throw new Error('Solo puedes cerrar traslados entre los dos locales de Barquicenter.');
+  }
   if (t.estado !== 'EN_TRANSITO') throw new Error(`El traslado ${folioTraslado(t.folio)} ya está cerrado.`);
   const pendientes = t.unidades.filter((u) => !u.recibida_en && !u.devuelta_en);
   const ahora = new Date().toISOString();
@@ -1253,6 +1564,60 @@ export async function darDeBaja(datos: { localId: string; codigos: string[]; mot
   return { codigos: datos.codigos };
 }
 
+/** Retira piezas disponibles desde Productos y conserva sus códigos en el historial. */
+export async function eliminarUnidadDeProducto(datos: UnidadParaEliminar): Promise<void> {
+  const sesion = await sesionDeMercancia();
+  if (!esGlobal(sesion.rol)) throw new Error('Solo el administrador o el gerente pueden eliminar piezas desde Productos.');
+  if (modoServidor) return unidadesDb.eliminarUnidadDeProducto(datos);
+  if (!puedeEnLocal(sesion, datos.localId)) throw new Error('No tienes acceso al local de esa pieza.');
+
+  const codigos = 'codigos' in datos ? datos.codigos : [datos.codigo];
+  validarCodigosOperacion(codigos);
+  const db = leerDB();
+  const porCodigo = new Map((db.unidades ?? []).map((u) => [u.codigo, u]));
+  const piezas = codigos.map((codigo) => {
+    const pieza = porCodigo.get(codigo);
+    if (pieza?.estado !== 'DISPONIBLE' || pieza.local_id !== datos.localId || pieza.producto_id !== datos.productoId) {
+      throw new Error('Alguna pieza ya no está disponible en este producto y local.');
+    }
+    return pieza;
+  });
+  if ((db.inventario.find((i) => i.producto_id === datos.productoId && i.local_id === datos.localId)?.stock_actual ?? 0) < piezas.length) {
+    throw new Error('El stock de ese producto no permite retirar las piezas seleccionadas.');
+  }
+  movimientoDemo(db, 'BAJA', datos.productoId, datos.localId, codigos, MOTIVO_ELIMINAR_UNIDAD);
+  const ahora = new Date().toISOString();
+  for (const pieza of piezas) {
+    pieza.estado = 'BAJA';
+    pieza.baja_motivo = null;
+    pieza.baja_nota = MOTIVO_ELIMINAR_UNIDAD;
+    pieza.baja_en = ahora;
+    pieza.baja_por = sesion.nombre;
+  }
+  guardarDBEstricto(db, 'No se pudo guardar la baja de las piezas.');
+}
+
+/** Elimina el historial de bajas de un local y conserva las piezas fuera del stock. */
+export async function eliminarHistorialBajas(localId: string, confirmacion: string): Promise<void> {
+  const sesion = await sesionDeMercancia();
+  if (sesion.rol !== 'administrador') throw new Error('Solo el administrador puede eliminar el historial de bajas.');
+  if (confirmacion !== 'ELIMINAR') throw new Error('Escribe ELIMINAR para confirmar.');
+  if (modoServidor) {
+    await trasladosDb.eliminarHistorialBajas(localId, confirmacion);
+    return;
+  }
+  const db = leerDB();
+  if (!db.locales.some((local) => local.id === localId)) throw new Error('Ese local no existe.');
+  const mermasDeVentas = new Set((db.mermas ?? []).filter((m) => m.local_id === localId && m.origen === 'VENTA').map((m) => m.movimiento_id));
+  db.movimientos = db.movimientos.filter((m) => m.local_id !== localId || m.tipo !== 'BAJA' || mermasDeVentas.has(m.id));
+  db.mermas = (db.mermas ?? []).filter((m) => m.local_id !== localId || m.origen !== 'DESCARGO');
+  for (const unidad of db.unidades ?? []) {
+    if (unidad.local_id !== localId || unidad.estado !== 'BAJA') continue;
+    unidad.baja_en = unidad.baja_motivo = unidad.baja_nota = unidad.baja_por = null;
+  }
+  guardarDBEstricto(db, 'No se pudo eliminar el historial de bajas.');
+}
+
 /** Devuelve al stock piezas dadas de baja por error. Solo administrador y gerente. */
 export async function revertirBaja(codigos: string[]): Promise<number> {
   const sesion = await sesionDeMercancia();
@@ -1262,8 +1627,8 @@ export async function revertirBaja(codigos: string[]): Promise<number> {
   validarCodigosOperacion(codigos);
   const db = leerDB();
   const unidades = codigos.map((c) => (db.unidades ?? []).find((u) => u.codigo === c));
-  const mala = codigos.find((_, i) => unidades[i]?.estado !== 'BAJA');
-  if (mala) throw new Error(`La pieza ${mala} no está dada de baja.`);
+  const mala = codigos.find((_, i) => unidades[i]?.estado !== 'BAJA' || !unidades[i]?.baja_en);
+  if (mala) throw new Error(`La pieza ${mala} no tiene una baja que se pueda revertir.`);
   const piezas = unidades as UnidadProducto[];
   const porLocal = new Map<string, UnidadProducto[]>();
   for (const u of piezas) porLocal.set(u.local_id, [...(porLocal.get(u.local_id) ?? []), u]);
@@ -1282,7 +1647,7 @@ export async function revertirBaja(codigos: string[]): Promise<number> {
 }
 
 /** Alertas de reabastecimiento del alcance activo: una fila por producto y local con mínimo > 0 y stock ≤ mínimo. */
-export async function listarProductosStockBajo(): Promise<ProductoStockBajo[]> {
+export async function listarProductosStockBajo(campana?: ConsultaCampanaStock): Promise<ProductoStockBajo[]> {
   const alcance = await alcanceActual();
 
   const derivar = async (): Promise<ProductoStockBajo[]> => {
@@ -1291,7 +1656,8 @@ export async function listarProductosStockBajo(): Promise<ProductoStockBajo[]> {
     const filas: ProductoStockBajo[] = [];
     for (const p of crudos) {
       for (const i of p.inventario) {
-        if (!(i.stock_minimo > 0 && i.stock_actual <= i.stock_minimo)) continue;
+        const minimo = campana && categoriaDeForros(p.categoria) ? UMBRAL_FORROS - 1 : i.stock_minimo;
+        if (!(minimo > 0 && i.stock_actual <= minimo)) continue;
         if (!alcance.todos && i.local_id !== alcance.localId) continue;
         filas.push({
           id: p.id,
@@ -1300,10 +1666,11 @@ export async function listarProductosStockBajo(): Promise<ProductoStockBajo[]> {
           nombre: p.nombre,
           categoria: p.categoria,
           stock_actual: i.stock_actual,
-          stock_minimo: i.stock_minimo,
+          stock_minimo: minimo,
           local_id: i.local_id,
           local_nombre: nombres.get(i.local_id),
         });
+        if (campana === 'resumen') return filas;
       }
     }
     return filas.sort((a, b) => a.stock_actual - b.stock_actual);
@@ -1312,7 +1679,7 @@ export async function listarProductosStockBajo(): Promise<ProductoStockBajo[]> {
   if (!modoServidor) return derivar();
 
   try {
-    return await productosDb.listarProductosStockBajo(alcance.localId);
+    return await productosDb.listarProductosStockBajo(alcance.localId, campana);
   } catch (err) {
     if (!esErrorDeRed(err)) throw err;
     return derivar(); // sin conexión: se deriva del catálogo en caché en vez de fallar
@@ -1436,6 +1803,17 @@ export async function crearProductosRapidos(filas: FilaAltaRapida[]): Promise<Pr
   return creados;
 }
 
+async function exigirCatalogoPropioDemo(db: LocalDB, ids: string[]) {
+  const sesion = await obtenerSesionActual();
+  if (sesion?.rol !== 'encargado_barquicenter') return;
+  for (const id of ids) {
+    const inventario = db.inventario.filter(i => i.producto_id === id);
+    if (inventario.length === 0 || inventario.some(i => !puedeEnLocal(sesion, i.local_id))) {
+      throw new Error('Solo puedes editar en el catálogo productos exclusivos de Barquicenter.');
+    }
+  }
+}
+
 export async function actualizarProducto(id: string, cambiosCrudos: Partial<Producto>): Promise<Producto> {
   // El stock solo cambia mediante movimientos (kardex); nunca por edición directa.
   const { stock_actual: _ignorado, id: _id, created_at: _creado, referencia: _referencia, ...cambios } = cambiosCrudos;
@@ -1453,6 +1831,7 @@ export async function actualizarProducto(id: string, cambiosCrudos: Partial<Prod
   const db = leerDB();
   const producto = db.productos.find((p) => p.id === id);
   if (!producto) throw new Error('Producto no encontrado.');
+  await exigirCatalogoPropioDemo(db, [id]);
   if (cambios.prefijo_codigo !== undefined) cambios.prefijo_codigo = prefijoValidoODemo(cambios.prefijo_codigo);
   // Solo si de verdad cambia el nombre: los que ya estaban repetidos se pueden seguir editando sin tocarlo
   if (cambios.nombre !== undefined && normalizarNombre(cambios.nombre) !== normalizarNombre(producto.nombre)) {
@@ -1498,19 +1877,56 @@ export async function actualizarProducto(id: string, cambiosCrudos: Partial<Prod
  * Pone el mismo precio (en $ o fijo en Bs) a muchos productos de una vez (administrador, gerente y encargado). En bolívares el precio no sigue a la
  * tasa; su equivalente en dólares sale de la tasa de hoy. Todo o nada. Mismas reglas en modo servidor y en modo demo.
  */
-export async function cambiarPreciosLote(ids: string[], moneda: MonedaPrecio, precio: number): Promise<{ actualizados: number; precio_venta: number }> {
-  if (modoServidor) return productosDb.cambiarPreciosLote(ids, moneda, precio);
+export async function cambiarPreciosLote(ids: string[], moneda: MonedaPrecio, precio: number, grupoBs?: GrupoPrecioFijoBs): Promise<{ actualizados: number; precio_venta: number }> {
+  if (modoServidor) return productosDb.cambiarPreciosLote(ids, moneda, precio, grupoBs);
 
-  if (!esGerencia((await obtenerSesionActual())?.rol)) throw new Error('Tu rol no tiene permiso para hacer esto.');
+  const sesion = await obtenerSesionActual();
+  if (!sesion || !esGerencia(sesion.rol)) throw new Error('Tu rol no tiene permiso para hacer esto.');
   const unicos = new Set(ids);
   if (unicos.size === 0) throw new Error('Elige al menos un producto.');
   const db = leerDB();
+  await exigirCatalogoPropioDemo(db, [...unicos]);
+  let idsDelLocal: Set<string> | null = null;
+  if (grupoBs) {
+    if (moneda !== 'BS' || errorPrecioBs(grupoBs.precioActual)) throw new Error('Elige un precio fijo actual y un nuevo precio en bolívares.');
+    if (!(veTodosLosLocales(sesion.rol, sesion.local_id) || sesion.local_id === grupoBs.localId)) throw new Error('No tienes acceso a ese local.');
+    const local = db.locales.find((l) => l.id === grupoBs.localId);
+    if (local?.tipo !== 'vidrios') throw new Error('El cambio por precio fijo actual se aplica al local de Vidrios.');
+    idsDelLocal = new Set(db.inventario.filter((i) => i.local_id === grupoBs.localId).map((i) => i.producto_id));
+  }
   if (moneda !== 'BS' && (!Number.isFinite(precio) || precio < 0)) throw new Error('El precio debe ser un número mayor o igual a 0.');
   const nuevo = resolverPrecioDemo(db, { moneda_precio: moneda, precio_bs: moneda === 'BS' ? precio : null, precio_venta: precio });
-  const elegidos = db.productos.filter((p) => unicos.has(p.id));
+  const elegidos = db.productos.filter((p) => unicos.has(p.id) && (
+    !grupoBs || (idsDelLocal?.has(p.id) && tienePrecioEnBs(p) && p.precio_bs === grupoBs.precioActual)
+  ));
   for (const p of elegidos) Object.assign(p, nuevo);
   guardarDB(db);
   return { actualizados: elegidos.length, precio_venta: nuevo.precio_venta };
+}
+
+export async function guardarPreciosDeCaja(moneda: MonedaPrecio, cambios: CambioPrecioCaja[]): Promise<PrecioGuardadoCaja[]> {
+  const sesion = await obtenerSesionActual();
+  if (!puedeGuardarPrecioDeCaja(sesion?.rol, sesion?.id)) throw new Error('Tu cuenta no puede guardar precios de catálogo desde caja.');
+  const normalizados = normalizarPreciosCaja(moneda, cambios);
+  if (modoServidor) {
+    const guardados = await productosDb.guardarPreciosDeCaja(moneda, normalizados);
+    const cache = leerCache<ProductoConInventario[]>(LS_CACHE_PRODUCTOS);
+    if (cache) {
+      const porId = new Map(guardados.map((precio) => [precio.id, precio]));
+      guardarCache(LS_CACHE_PRODUCTOS, cache.map((p) => ({ ...p, ...porId.get(p.id) })));
+    }
+    return guardados;
+  }
+  const db = leerDB();
+  const guardados = normalizados.map(({ id, precio }) => ({
+    id, ...resolverPrecioDemo(db, { moneda_precio: moneda, precio_bs: precio, precio_venta: precio }),
+  }));
+  const porId = new Map(guardados.map((precio) => [precio.id, precio]));
+  const elegidos = db.productos.filter((p) => porId.has(p.id));
+  if (elegidos.length !== guardados.length) throw new Error('Un producto ya no está en el catálogo. Recarga la venta.');
+  for (const p of elegidos) Object.assign(p, porId.get(p.id));
+  guardarDBEstricto(db, 'No se pudieron guardar los precios del catálogo en este navegador.');
+  return guardados;
 }
 
 /**
@@ -1526,7 +1942,7 @@ export async function establecerCantidadEnCarga(productoId: string, localId: str
   if (!sesion || !esGerencia(sesion.rol)) throw new Error('Tu rol no tiene permiso para hacer esto.');
   const mensaje = errorCantidadCarga(cantidad);
   if (mensaje) throw new Error(mensaje);
-  if (!(veTodosLosLocales(sesion.rol) || sesion.local_id === localId)) throw new Error('No tienes acceso a ese local.');
+  if (!(veTodosLosLocales(sesion.rol, sesion.local_id) || sesion.local_id === localId)) throw new Error('No tienes acceso a ese local.');
   const db = leerDB();
   const local = (db.locales ?? []).find((l) => l.id === localId);
   if (!local) throw new Error('Local no encontrado.');
@@ -1561,13 +1977,11 @@ export async function establecerCantidadEnCarga(productoId: string, localId: str
 }
 
 /** Como guardarDB, pero avisa si no cabe (las fotos en base64 pueden llenar el cupo del navegador). */
-function guardarDBEstricto(db: LocalDB) {
+function guardarDBEstricto(db: LocalDB, mensaje = 'No hay espacio en el navegador para más fotos. Usa el modo servidor (sin ese límite) o quita fotos que no uses.') {
   try {
     localStorage.setItem(LS_KEY, JSON.stringify(db));
   } catch {
-    throw new Error(
-      'No hay espacio en el navegador para más fotos. Usa el modo servidor (sin ese límite) o quita fotos que no uses.'
-    );
+    throw new Error(mensaje);
   }
 }
 
@@ -1654,10 +2068,57 @@ export async function eliminarProductos(ids: string[]): Promise<ResultadoElimina
   return resultado;
 }
 
+/** Elimina fichas del local y registra la baja de las unidades cuyo stock se confirmó. */
+export async function quitarProductosDelLocal(localId: string, ids: string[], existencias: ExistenciasConfirmadas[] = []): Promise<ResultadoRetiroLocal> {
+  if (modoServidor) return productosDb.quitarProductosDelLocal(localId, ids, existencias);
+
+  const sesion = await obtenerSesionActual();
+  if (!sesion || !esGlobal(sesion.rol)) throw new Error('Tu rol no tiene permiso para hacer esto.');
+  if (ids.length > LIMITE_RETIRO_LOCAL) throw new Error(`Se pueden eliminar hasta ${LIMITE_RETIRO_LOCAL} productos por petición.`);
+  const db = leerDB();
+  const local = db.locales.find((l) => l.id === localId);
+  if (!local) throw new Error('Local no encontrado.');
+  if (sesion.rol === 'gerente' && !localVigente(local)) throw new Error('No tienes acceso a ese local.');
+  const esperadas = new Map(existencias.map((fila) => [fila.id, fila.stock]));
+  const resultado: ResultadoRetiroLocal = { eliminados: [], bloqueados: [], unidadesRetiradas: 0 };
+  const ahora = new Date().toISOString();
+  for (const id of new Set(ids)) {
+    const fila = db.inventario.find((i) => i.local_id === localId && i.producto_id === id);
+    if (!fila) continue;
+    const producto = db.productos.find((p) => p.id === id)!;
+    const unidades = (db.unidades ?? []).filter((u) => u.local_id === localId && u.producto_id === id && u.estado === 'DISPONIBLE');
+    const stock = fila.stock_actual;
+    if (stock !== (esperadas.get(id) ?? 0) || unidades.length !== (esPorCantidad(producto) ? 0 : stock)) {
+      resultado.bloqueados.push({ id, nombre: producto.nombre, motivo: RETIRO_NO_COINCIDE });
+      continue;
+    }
+    if (stock > 0) {
+      if (esPorCantidad(producto)) moverCantidadDemo(db, 'BAJA', id, localId, stock, MOTIVO_RETIRO_LOCAL);
+      else movimientoDemo(db, 'BAJA', id, localId, unidades.map((u) => u.codigo), MOTIVO_RETIRO_LOCAL);
+      for (const u of unidades) {
+        u.estado = 'BAJA';
+        u.baja_motivo = null;
+        u.baja_nota = MOTIVO_RETIRO_LOCAL;
+        u.baja_en = ahora;
+        u.baja_por = sesion.nombre;
+      }
+    }
+    resultado.eliminados.push(id);
+    resultado.unidadesRetiradas += stock;
+  }
+  if (resultado.eliminados.length) {
+    const retirados = new Set(resultado.eliminados);
+    db.inventario = db.inventario.filter((i) => i.local_id !== localId || !retirados.has(i.producto_id));
+    guardarDBEstricto(db, 'No se pudo actualizar el listado de este local.');
+  }
+  return resultado;
+}
+
 export async function establecerCompatibilidades(productoId: string, modeloIds: string[]): Promise<void> {
   if (modoServidor) return productosDb.establecerCompatibilidades(productoId, modeloIds);
 
   const db = leerDB();
+  await exigirCatalogoPropioDemo(db, [productoId]);
   db.compatibilidades = db.compatibilidades.filter((c) => c.producto_id !== productoId);
   db.compatibilidades.push(...modeloIds.map((modelo_id) => ({ id: generarId(), producto_id: productoId, modelo_id })));
   guardarDB(db);
@@ -1717,9 +2178,7 @@ export interface EstadoTasa {
   ultima: TasaCambio | null;
 }
 
-function estadoDeTasa(ultima: TasaCambio | null): EstadoTasa {
-  return { ultima, hoy: ultima && ultima.fecha === fechaLocalISO() ? ultima : null };
-}
+const fechaDeTasa = () => modoServidor ? diaDelNegocioDe(new Date().toISOString(), 'America/Caracas') : fechaLocalISO();
 
 export async function obtenerTasaVigente(): Promise<EstadoTasa> {
   let ultima: TasaCambio | null;
@@ -1735,23 +2194,25 @@ export async function obtenerTasaVigente(): Promise<EstadoTasa> {
       console.warn('[EASYSTEM] Sin conexión con el servidor; usando la última tasa guardada localmente.', err);
       ultima = leerTasaCacheada();
     }
-    // Una tasa registrada sin conexión es más reciente que cualquier otra del servidor
-    const pendientes = leerColaTasas();
-    if (pendientes.length > 0) ultima = pendientes[pendientes.length - 1];
+    // Una anotación sin conexión es provisional. Si llegó la tasa oficial, manda la del servidor.
+    const pendiente = leerColaTasas().reverse().find(t => !ultima || t.fecha > ultima.fecha ||
+      (t.fecha === ultima.fecha && !tasaProtegida(ultima)));
+    if (pendiente) ultima = pendiente;
   }
 
   if (ultima) guardarCache(LS_CACHE_TASA, ultima);
-  return estadoDeTasa(ultima);
+  return { ultima, hoy: ultima && ultima.fecha === fechaDeTasa() ? ultima : null };
 }
 
 /** Registra la tasa de hoy (nueva fila del historial). Sin conexión se guarda local y se envía al reconectar. */
-export async function registrarTasa(tasa: number, registradoNombre?: string): Promise<TasaCambio> {
+export async function registrarTasa(tasa: number, registradoNombre?: string, corregirOficial = false): Promise<TasaCambio> {
   if (!Number.isFinite(tasa) || tasa <= 0 || tasa >= 10_000_000) throw new Error('La tasa debe ser un número mayor a 0.');
 
   const nueva: NuevaTasa = {
-    fecha: fechaLocalISO(),
+    fecha: fechaDeTasa(),
     tasa: Math.round(tasa * 10000) / 10000,
     registrado_nombre: registradoNombre ?? null,
+    corregir_oficial: corregirOficial || undefined,
   };
 
   let guardada: TasaCambio;
@@ -1769,6 +2230,13 @@ export async function registrarTasa(tasa: number, registradoNombre?: string): Pr
       guardada = await tasasDb.insertarTasa(nueva);
     } catch (err) {
       if (!esErrorDeRed(err)) throw err;
+      if (corregirOficial) throw new Error('Conéctate a internet para guardar la corrección de la tasa de hoy.');
+      const ultima = leerTasaCacheada();
+      if (ultima && ultima.fecha === nueva.fecha && tasaProtegida(ultima)) {
+        const sesion = await obtenerSesionActual();
+        if (esGlobal(sesion?.rol)) throw new Error('Conéctate a internet para guardar la corrección de la tasa de hoy.');
+        throw new ErrorDeApi('La tasa de hoy ya está confirmada.', 409, CODIGO_TASA_CONFIRMADA);
+      }
       console.warn('[EASYSTEM] Sin conexión con el servidor; la tasa se guardó localmente para sincronizar después.', err);
       guardada = { ...nueva, id: `pendiente-${generarId()}`, created_at: new Date().toISOString() };
       guardarColaTasas([...leerColaTasas(), guardada]);
@@ -1782,9 +2250,13 @@ export async function registrarTasa(tasa: number, registradoNombre?: string): Pr
 // ----------------------------------------------------------------------------
 // Movimientos de inventario / Ventas
 // ----------------------------------------------------------------------------
-export async function listarMovimientos(limite = 100): Promise<MovimientoConProducto[]> {
+export async function listarMovimientos(limite = 100, filtros: FiltroHistorialMovimientos = {}): Promise<MovimientoConProducto[]> {
   const alcance = await alcanceActual();
   const delAlcance = (m: { local_id: string }) => alcance.todos || m.local_id === alcance.localId;
+  const terminos = terminosBusquedaMovimientos(filtros.buscar);
+  const offset = offsetHistorialMovimientos(filtros.offset);
+  const filtrar = (m: MovimientoConProducto) =>
+    (!filtros.tipo || filtroDeTipo(m.tipo) === filtros.tipo) && coincideBusquedaMovimiento(m, terminos);
 
   if (!modoServidor) {
     const db = leerDB();
@@ -1794,26 +2266,27 @@ export async function listarMovimientos(limite = 100): Promise<MovimientoConProd
     return db.movimientos
       .filter(delAlcance)
       .sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime())
-      .slice(0, limite)
       .map((m) => {
         const producto = productosPorId[m.producto_id];
         const local = localesPorId[m.local_id];
         return {
           ...m,
-          producto: producto ? { nombre: producto.nombre, codigo_barras: producto.codigo_barras } : null,
+          producto: producto ? { nombre: producto.nombre, codigo_barras: producto.codigo_barras, referencia: producto.referencia ?? null } : null,
           local: local ? { nombre: local.nombre } : null,
         };
-      });
+      })
+      .filter(filtrar)
+      .slice(offset, offset + limite);
   }
 
   try {
-    const movimientos = await movimientosDb.listarMovimientosRecientes(limite, alcance.localId);
-    if (alcance.todos) guardarCache(LS_CACHE_MOVIMIENTOS, movimientos);
+    const movimientos = await movimientosDb.listarMovimientosRecientes(limite, alcance.localId, filtros);
+    if (alcance.todos && offset === 0 && terminos.length === 0 && !filtros.tipo) guardarCache(LS_CACHE_MOVIMIENTOS, movimientos);
     return movimientos;
   } catch (err) {
     if (!esErrorDeRed(err)) throw err;
     console.warn('[EASYSTEM] Sin conexión con el servidor; usando movimientos guardados localmente.', err);
-    return (leerCache<MovimientoConProducto[]>(LS_CACHE_MOVIMIENTOS) ?? []).filter(delAlcance).slice(0, limite);
+    return (await leerRegistrosCacheadosPorLocal<MovimientoConProducto>(LS_CACHE_MOVIMIENTOS)).filter(delAlcance).filter(filtrar).slice(offset, offset + limite);
   }
 }
 
@@ -1868,7 +2341,7 @@ export async function registrarIngresoLote(lineas: { producto_id: string; cantid
   return resultados;
 }
 
-export async function registrarMovimiento(input: {
+interface DatosMovimientoManual {
   producto_id: string;
   tipo: TipoMovimientoManual;
   cantidad: number;
@@ -1880,43 +2353,51 @@ export async function registrarMovimiento(input: {
    * devuelto trae en `unidad_codigos` TODOS los códigos que movió.
    */
   unidad_codigos?: string[];
-}): Promise<MovimientoInventario> {
+}
+
+/** Aplica el movimiento en memoria para poder guardar varios cambios juntos en la demo. */
+function aplicarMovimientoDemo(db: LocalDB, input: DatosMovimientoManual, local_id: string): MovimientoInventario {
+  const producto = db.productos.find((p) => p.id === input.producto_id);
+  if (!producto) throw new Error('Producto no encontrado.');
+
+  let fila = db.inventario.find((i) => i.local_id === local_id && i.producto_id === input.producto_id);
+  const disponible = fila?.stock_actual ?? 0;
+  if (input.tipo === 'SALIDA' && disponible < input.cantidad) {
+    throw new Error(`Stock insuficiente para "${producto.nombre}" en este local: disponible ${disponible}, solicitado ${input.cantidad}.`);
+  }
+  if (!fila) {
+    fila = { local_id, producto_id: input.producto_id, stock_actual: 0, stock_minimo: 0 };
+    db.inventario.push(fila);
+  }
+
+  // Primero las unidades (lanza si alguna no está disponible: no se ha guardado nada todavía). Un producto por cantidad no tiene piezas con código.
+  if (esPorCantidad(producto) && input.unidad_codigos?.length) throw new Error(`"${producto.nombre}" se controla por cantidad: no lleva código por pieza.`);
+  const unidad_codigos = esPorCantidad(producto) ? [] : moverUnidadesLocal(db, { producto_id: input.producto_id, local_id, tipo: input.tipo, cantidad: input.cantidad }, input.unidad_codigos);
+  const delta = input.tipo === 'ENTRADA' ? input.cantidad : -input.cantidad;
+  fila.stock_actual += delta;
+  producto.stock_actual += delta; // total entre locales
+
+  const movimiento: MovimientoInventario = {
+    id: generarId(),
+    producto_id: input.producto_id,
+    tipo: input.tipo,
+    cantidad: input.cantidad,
+    motivo: input.motivo ?? null,
+    fecha: new Date().toISOString(),
+    local_id,
+    unidad_codigos,
+  };
+  db.movimientos.unshift(movimiento);
+  return movimiento;
+}
+
+export async function registrarMovimiento(input: DatosMovimientoManual): Promise<MovimientoInventario> {
   if (input.cantidad <= 0) throw new Error('La cantidad debe ser mayor a 0.');
   const local_id = input.local_id ?? (await exigirLocal('registrar el movimiento de stock'));
 
   if (!modoServidor) {
     const db = leerDB();
-    const producto = db.productos.find((p) => p.id === input.producto_id);
-    if (!producto) throw new Error('Producto no encontrado.');
-
-    let fila = db.inventario.find((i) => i.local_id === local_id && i.producto_id === input.producto_id);
-    const disponible = fila?.stock_actual ?? 0;
-    if (input.tipo === 'SALIDA' && disponible < input.cantidad) {
-      throw new Error(`Stock insuficiente para "${producto.nombre}" en este local: disponible ${disponible}, solicitado ${input.cantidad}.`);
-    }
-    if (!fila) {
-      fila = { local_id, producto_id: input.producto_id, stock_actual: 0, stock_minimo: 0 };
-      db.inventario.push(fila);
-    }
-
-    // Primero las unidades (lanza si alguna no está disponible: no se ha guardado nada todavía). Un producto por cantidad no tiene piezas con código.
-    if (esPorCantidad(producto) && input.unidad_codigos?.length) throw new Error(`"${producto.nombre}" se controla por cantidad: no lleva código por pieza.`);
-    const unidad_codigos = esPorCantidad(producto) ? [] : moverUnidadesLocal(db, { producto_id: input.producto_id, local_id, tipo: input.tipo, cantidad: input.cantidad }, input.unidad_codigos);
-    const delta = input.tipo === 'ENTRADA' ? input.cantidad : -input.cantidad;
-    fila.stock_actual += delta;
-    producto.stock_actual += delta; // total entre locales
-
-    const movimiento: MovimientoInventario = {
-      id: generarId(),
-      producto_id: input.producto_id,
-      tipo: input.tipo,
-      cantidad: input.cantidad,
-      motivo: input.motivo ?? null,
-      fecha: new Date().toISOString(),
-      local_id,
-      unidad_codigos,
-    };
-    db.movimientos.unshift(movimiento);
+    const movimiento = aplicarMovimientoDemo(db, input, local_id);
     guardarDB(db);
     return movimiento;
   }
@@ -1964,7 +2445,9 @@ export class VentaIncompletaError extends Error {
 }
 
 export interface DatosVenta {
-  /** Datos del cliente. null = venta sin datos (cobro rápido): solo se acepta en el Local Vidrios; en los demás son obligatorios */
+  cashea?: { orden: string; inicial_usd: number };
+  operacionCasheaId?: string;
+  /** Datos del cliente. null = venta sin datos en Vidrios o en el Local Accesorios. */
   cliente: ClienteVenta | null;
   /**
    * Cómo pagó el cliente: uno o varios tipos de cobro (sin repetir). La suma de monto_usd debe ser el
@@ -1998,26 +2481,28 @@ export interface DatosVenta {
 export const totalDanados = (items: VentaItem[]): number => items.reduce((s, i) => s + (i.danados ?? 0), 0);
 
 /** ¿Alguna línea se cobra a un precio distinto al del catálogo, más caro (promotor) o más barato (descuento)? (el POS pone `precio_lista` en esas líneas) */
-export const tienePrecioDePromotor = (items: VentaItem[]): boolean => items.some((i) => i.precio_lista !== undefined && Math.abs(i.precio_unitario - i.precio_lista) > 0.005);
+const precioModificado = (i: VentaItem) => i.precio_lista !== undefined
+  && (Math.abs(i.precio_unitario - i.precio_lista) > 0.005 || (i.precio_local !== undefined && Math.abs(i.precio_local - i.precio_lista) > 0.005));
+export const tienePrecioDePromotor = (items: VentaItem[]): boolean => items.some(precioModificado);
 
 /** Comisión del promotor: Σ cantidad × (precio cobrado − precio de lista) de las líneas con precio de promotor. */
 export const comisionDePromotor = (items: VentaItem[]): number =>
-  Math.round(items.reduce((s, i) => s + (i.precio_lista !== undefined && i.precio_unitario > i.precio_lista ? i.cantidad * (i.precio_unitario - i.precio_lista) : 0), 0) * 100) / 100;
+  Math.round(items.reduce((s, i) => s + i.cantidad * Math.max(0, i.precio_unitario - (i.precio_local ?? i.precio_lista ?? i.precio_unitario)), 0) * 100) / 100;
 
 // Modo demo: las autorizaciones viven en memoria (no hay servidor que las firme); se pierden al recargar la página
-const autorizacionesDemo = new Map<string, { modo: ModoPrecio; promotor_clave: string; supervisor_id: string | null; supervisor_nombre: string | null; vence_en: number; lineas: Map<string, number>; comisiones?: Map<string, number> }>();
+const autorizacionesDemo = new Map<string, { modo: ModoPrecio; promotor_clave: string; supervisor_id: string | null; supervisor_nombre: string | null; vence_en: number; lineas: Map<string, number>; comisiones?: Map<string, number>; preciosLocales?: Map<string, number> }>();
 const VIDA_AUTORIZACION_DEMO_MS = 20 * 60_000;
 
 /**
  * Un encargado (de este local), gerente o administrador autoriza vender a precios mayores al del catálogo tecleando SU correo y
  * contraseña. `lineas` = los productos con su nuevo precio. Devuelve la autorización que se manda con la venta (dura 20 minutos).
  */
-export async function autorizarPrecioVenta(pedido: { email?: string; clave?: string; promotor?: DatosPromotor | null; modo?: ModoPrecio; lineas: { producto_id: string; precio: number; comision?: number }[] }): Promise<AutorizacionPrecio> {
+export async function autorizarPrecioVenta(pedido: { email?: string; clave?: string; promotor?: DatosPromotor | null; modo?: ModoPrecio; lineas: { producto_id: string; precio: number; comision?: number; precioLocal?: number }[] }): Promise<AutorizacionPrecio> {
   const local_id = await exigirLocal('vender');
   if (modoServidor) return ventasDb.autorizarPrecio({ ...pedido, local_id });
 
   const db = leerDB();
-  const modo: ModoPrecio = pedido.modo === 'local' ? 'local' : pedido.modo === 'divisas' ? 'divisas' : 'promotor';
+  const modo: ModoPrecio = pedido.modo ?? 'promotor';
   const datosPromotor = normalizarPromotor(modo === 'local' ? null : pedido.promotor);
   if (!datosPromotor.ok) throw new Error(datosPromotor.mensaje);
   const promotor = datosPromotor.promotor;
@@ -2036,11 +2521,19 @@ export async function autorizarPrecioVenta(pedido: { email?: string; clave?: str
       if (l.comision > l.precio + 0.005) throw new Error('La comisión del promotor no puede ser mayor que el precio cobrado.');
     }
   }
-  // Un precio menor al del catálogo (descuento) solo lo autoriza un gerente o un administrador
-  const hayDescuento = modo !== 'divisas' && pedido.lineas.some((l) => l.precio < (db.productos.find((p) => p.id === l.producto_id)?.precio_venta ?? 0) - 0.005);
+  if (modo === 'mixto') {
+    for (const linea of pedido.lineas) {
+      if (linea.precioLocal === undefined || !Number.isFinite(linea.precioLocal) || linea.precioLocal <= 0 || linea.precioLocal > linea.precio) {
+        throw new Error('El precio del promotor debe alcanzar el precio del local.');
+      }
+    }
+    if (!promotor.cedula || !promotor.nombre) throw new Error('Elige un promotor registrado o completa su nombre y cédula.');
+  }
+  const sesion = await obtenerSesionActual();
+  const hayDescuento = modo !== 'divisas' && pedido.lineas.some((l) => precioDeVentaMixto(db.productos.find((p) => p.id === l.producto_id)?.precio_venta ?? 0, modo === 'mixto' ? l.precioLocal ?? null : l.precio, null).descuento);
   // Un precio MAYOR (promotor o del local): sin contraseña (quien vende lo anota solo). Solo un descuento la pide (salvo el de divisas).
-  const sinClave = modo === 'divisas' || (!hayDescuento && !(pedido.clave ?? ''));
-  const supervisor = sinClave ? { id: null, nombre: null } : verificarSupervisorDemo(pedido.email, pedido.clave ?? '', local_id, hayDescuento);
+  const sinClave = modo === 'divisas' || (!pedido.clave && (!hayDescuento || esGlobal(sesion?.rol)));
+  const supervisor = sinClave ? (hayDescuento && sesion ? { id: sesion.id, nombre: sesion.nombre } : { id: null, nombre: null }) : verificarSupervisorDemo(pedido.email, pedido.clave ?? '', local_id, hayDescuento);
   if (!supervisor) {
     throw new Error(hayDescuento ? 'Contraseña incorrecta: un precio menor al del catálogo solo lo autoriza un gerente o un administrador.' : 'Contraseña incorrecta: debe ser la de un encargado de este local, un gerente o un administrador.');
   }
@@ -2053,6 +2546,7 @@ export async function autorizarPrecioVenta(pedido: { email?: string; clave?: str
     supervisor_nombre: supervisor.nombre,
     vence_en,
     lineas: new Map(pedido.lineas.map((l) => [l.producto_id, l.precio])),
+    ...(modo === 'mixto' ? { preciosLocales: new Map(pedido.lineas.map((l) => [l.producto_id, l.precioLocal!])) } : {}),
     ...(modo === 'divisas' ? { comisiones: new Map(pedido.lineas.map((l) => [l.producto_id, Math.round((l.comision ?? 0) * 100) / 100])) } : {}),
   });
   return { token, modo, vence_en, autorizado_por: supervisor.nombre ?? '', promotor: promotor.nombre ?? '' };
@@ -2206,8 +2700,10 @@ const valorPiezaDemo = (p: Producto): number => (p.precio_compra > 0 ? p.precio_
 const valorPiezaBsDemo = (p: Producto): number | null => (p.precio_compra <= 0 && tienePrecioEnBs(p) ? p.precio_bs! : null);
 
 /** Bota piezas de un producto por cantidad sin que haya una venta (Mercancía → Descargo). Administrador, gerente y encargado de ese local. */
-export async function darDeBajaPorCantidad(datos: { productoId: string; localId: string; cantidad: number; motivo?: MotivoMerma | null; nota?: string | null }): Promise<void> {
+export async function darDeBajaPorCantidad(datos: { productoId: string; localId: string; cantidad: number; ajusteInventario?: boolean; motivo?: MotivoMerma | null; nota?: string | null }): Promise<void> {
   const sesion = await sesionDeMercancia();
+  if (datos.ajusteInventario && !esGlobal(sesion.rol)) throw new Error('Solo el administrador o el gerente pueden corregir el stock.');
+  if (datos.ajusteInventario && datos.cantidad > 500) throw new Error('Se pueden restar hasta 500 unidades por ajuste.');
   if (!puedeEnLocal(sesion, datos.localId)) throw new Error('Solo puedes dar de baja mercancía de tu propio local.');
   if (!Number.isInteger(datos.cantidad) || datos.cantidad < 1 || datos.cantidad > 5000) throw new Error('La cantidad debe ser un entero mayor a 0.');
   if (modoServidor) {
@@ -2221,6 +2717,11 @@ export async function darDeBajaPorCantidad(datos: { productoId: string; localId:
   if (!esPorCantidad(producto)) throw new Error(`"${producto.nombre}" lleva código por pieza: sus piezas se dan de baja por código.`);
   const disponible = db.inventario.find((i) => i.local_id === datos.localId && i.producto_id === datos.productoId)?.stock_actual ?? 0;
   if (disponible < datos.cantidad) throw new Error(`Stock insuficiente para "${producto.nombre}" en este local: disponible ${disponible}, solicitado ${datos.cantidad}.`);
+  if (datos.ajusteInventario) {
+    moverCantidadDemo(db, 'BAJA', datos.productoId, datos.localId, datos.cantidad, `Corrección de inventario${nota ? `: ${nota}` : ''}`);
+    guardarDBEstricto(db, 'No se pudo guardar la corrección de inventario.');
+    return;
+  }
   const baja = moverCantidadDemo(db, 'BAJA', datos.productoId, datos.localId, datos.cantidad, `Baja por cantidad${nombreMotivoMerma(motivo) ? ` (${nombreMotivoMerma(motivo)})` : ''}${nota ? `: ${nota}` : ''}`);
   (db.mermas ?? (db.mermas = [])).unshift({
     id: generarId(),
@@ -2463,16 +2964,11 @@ export async function buscarPromotorPorCedula(cedula: string): Promise<Promotor 
   return (leerDB().promotores ?? []).find((p) => p.cedula === r.promotor.cedula) ?? null;
 }
 
-/**
- * Los promotores registrados en el local activo (lista del cobro con precio de promotor). Los usa también el vendedor. En «Todos los
- * locales» (administrador, gerente) trae todos. En la demo, un promotor sin `local_ids` cuenta como del Local Vidrios.
- */
-export async function listarPromotoresDelLocal(): Promise<Promotor[]> {
+/** Directorio compartido de promotores para el selector del cobro. */
+export async function listarPromotoresParaVenta(): Promise<Promotor[]> {
   const { localId } = await alcanceActual();
-  if (modoServidor) return promotoresDb.listarPromotoresDelLocal(localId);
-  return (leerDB().promotores ?? [])
-    .filter((p) => !localId || (p.local_ids ?? [LOCAL_VIDRIOS_ID]).includes(localId))
-    .sort((a, b) => nombreCompleto(a).localeCompare(nombreCompleto(b), 'es'));
+  if (modoServidor) return promotoresDb.listarPromotoresParaVenta(localId);
+  return (leerDB().promotores ?? []).sort((a, b) => nombreCompleto(a).localeCompare(nombreCompleto(b), 'es'));
 }
 
 /** El directorio con lo pendiente con cada promotor (administrador, gerente, encargado y contador). */
@@ -2497,14 +2993,16 @@ export async function listarPromotores(opciones: { localId?: string | null; busc
 export async function crearPromotor(datos: DatosNuevoPromotor): Promise<Promotor> {
   const sesion = await sesionDePendientes();
   const p = validarPromotorDemo(datos);
-  const localActual = (await alcanceActual()).localId;
-  if (modoServidor) return promotoresDb.crearPromotor({ ...datos, local_id: datos.local_id ?? localActual });
+  if (modoServidor) {
+    const { localId } = await alcanceActual();
+    return promotoresDb.crearPromotor({ ...datos, local_id: datos.local_id ?? localId });
+  }
   const db = leerDB();
   const lista = db.promotores ?? (db.promotores = []);
   const existente = lista.find((x) => x.cedula === p.cedula);
   if (existente) throw new Error(`Ya hay un promotor con la cédula ${p.cedula}: ${nombreCompleto(existente) || 'sin nombre'}. Búscalo en la lista.`);
   const ahora = new Date().toISOString();
-  const nuevo: Promotor = { id: generarId(), cedula: p.cedula!, nombre: p.nombrePropio, apellido: p.apellido, telefono: p.telefono, banco: p.banco, creado_por_nombre: sesion.nombre, created_at: ahora, updated_at: ahora, ...(localActual ? { local_ids: [localActual] } : {}) };
+  const nuevo: Promotor = { id: generarId(), cedula: p.cedula!, nombre: p.nombrePropio, apellido: p.apellido, telefono: p.telefono, banco: p.banco, creado_por_nombre: sesion.nombre, created_at: ahora, updated_at: ahora };
   lista.push(nuevo);
   guardarDB(db);
   return nuevo;
@@ -2628,6 +3126,7 @@ export async function cerrarPendiente(id: string, accion: 'pagar' | 'anular', no
         tipo: 'SALIDA',
         cantidad: i.cantidad,
         local_id: x.local_id,
+        unidad_codigos: i.unidades,
         motivo: `Mercancía de promotor cobrada${x.promotor_nombre ? ` (${x.promotor_nombre})` : ''}`,
       });
     }
@@ -2698,33 +3197,41 @@ export async function listarEspera(): Promise<Pendiente[]> {
 }
 
 /** Deja el carrito en espera: queda como mercancía pendiente (sin tocar el stock, pero reservándolo) en el local activo. */
-export async function ponerEnEspera(datos: { items: { producto_id: string; cantidad: number }[]; promotor_nombre?: string | null; nota?: string | null }): Promise<Pendiente> {
+export async function ponerEnEspera(datos: Omit<NuevaEspera, 'localId'>): Promise<Pendiente> {
   const sesion = await sesionDeVenta();
   const localId = await exigirLocal('dejar una venta en espera');
-  const lista = normalizarItemsPendiente(datos.items);
+  const lista = normalizarItemsEspera(datos.items);
   if (lista.length === 0) throw new Error('El carrito está vacío: no hay nada que dejar en espera.');
   const quien = (datos.promotor_nombre ?? '').trim().replace(/\s+/g, ' ');
   if (quien.length > 80) throw new Error('El nombre del promotor es muy largo (máximo 80 caracteres).');
   const nota = (datos.nota ?? '').trim().replace(/\s+/g, ' ');
   if (nota.length > 200) throw new Error('La nota es muy larga (máximo 200 caracteres).');
-  if (modoServidor) return esperaDb.crearEspera({ localId, items: lista, promotor_nombre: quien || null, nota: nota || null });
+  if (modoServidor) return esperaDb.crearEspera({ localId, esperaId: datos.esperaId, items: lista, promotor_nombre: quien || null, nota: nota || null });
 
   const db = leerDB();
   const reservado = new Map<string, number>();
   for (const x of db.pendientes ?? []) {
-    if (x.local_id !== localId || x.tipo !== 'MERCANCIA' || x.estado !== 'PENDIENTE') continue;
+    if (x.id === datos.esperaId || x.local_id !== localId || x.tipo !== 'MERCANCIA' || x.estado !== 'PENDIENTE') continue;
     for (const i of x.items ?? []) reservado.set(i.producto_id, (reservado.get(i.producto_id) ?? 0) + i.cantidad);
   }
+  const anterior = (db.pendientes ?? []).find((x) => x.id === datos.esperaId && x.local_id === localId && x.estado === 'PENDIENTE' && x.tipo === 'MERCANCIA' && x.items);
+  if (datos.esperaId && !anterior) throw new Error('Esa venta en espera ya se cobró o se liberó.');
+  const reservadas = new Set((db.pendientes ?? []).filter((x) => x.id !== datos.esperaId && x.local_id === localId && x.estado === 'PENDIENTE' && x.tipo === 'MERCANCIA').flatMap((x) => (x.items ?? []).flatMap((i) => i.unidades ?? [])));
+  const porCodigo = new Map((db.unidades ?? []).map((u) => [u.codigo, u]));
   const items: PendienteItem[] = lista.map((l) => {
     const prod = db.productos.find((p) => p.id === l.producto_id);
     if (!prod) throw new Error('Uno de los productos del carrito ya no existe en el inventario.');
     const hay = db.inventario.find((f) => f.local_id === localId && f.producto_id === prod.id)?.stock_actual ?? 0;
     const libre = hay - (reservado.get(prod.id) ?? 0);
     if (l.cantidad > libre) throw new Error(`De «${prod.nombre}» solo quedan ${Math.max(0, libre)} sin reservar en este local.`);
-    return { producto_id: prod.id, nombre: prod.nombre, codigo: prod.referencia ?? prod.codigo_barras, cantidad: l.cantidad, precio_unitario: Math.round(prod.precio_venta * 100) / 100 };
+    if (l.unidades?.some((codigo) => {
+      const unidad = porCodigo.get(codigo);
+      return esPorCantidad(prod) || reservadas.has(codigo) || unidad?.estado !== 'DISPONIBLE' || unidad.local_id !== localId || unidad.producto_id !== prod.id;
+    })) throw new Error('Una pieza dejó de estar disponible o ya está en otra venta en espera.');
+    return { producto_id: prod.id, nombre: prod.nombre, codigo: prod.referencia ?? prod.codigo_barras, cantidad: l.cantidad, precio_unitario: Math.round(prod.precio_venta * 100) / 100, unidades: l.unidades };
   });
   const nuevo: Pendiente = {
-    id: generarId(),
+    id: anterior?.id ?? generarId(),
     local_id: localId,
     tipo: 'MERCANCIA',
     promotor_id: null,
@@ -2744,9 +3251,10 @@ export async function ponerEnEspera(datos: { items: { producto_id: string; canti
     nota_cierre: null,
     items,
   };
-  (db.pendientes ?? (db.pendientes = [])).unshift(nuevo);
-  guardarDB(db);
-  return nuevo;
+  if (anterior) Object.assign(anterior, { items, descripcion: nuevo.descripcion, monto_usd: nuevo.monto_usd, promotor_nombre: nuevo.promotor_nombre });
+  else (db.pendientes ?? (db.pendientes = [])).unshift(nuevo);
+  guardarDBEstricto(db, 'No se pudo guardar la venta en espera.');
+  return anterior ?? nuevo;
 }
 
 /** Suelta una venta en espera (deja de reservar el stock). No mueve inventario. */
@@ -2780,15 +3288,12 @@ function anotarComisionPromotorDemo(db: LocalDB, venta: Venta, p: PromotorNormal
       registrado.telefono = p.telefono ?? registrado.telefono;
       registrado.banco = p.banco ?? registrado.banco;
       registrado.updated_at = ahora;
-      // Queda también en la lista del local donde se vendió
-      const locales = registrado.local_ids ?? [LOCAL_VIDRIOS_ID];
-      if (!locales.includes(venta.local_id)) registrado.local_ids = [...locales, venta.local_id];
     } else {
-      registrado = { id: generarId(), cedula: p.cedula, nombre: p.nombrePropio, apellido: p.apellido, telefono: p.telefono, banco: p.banco, creado_por_nombre: sesion?.nombre ?? null, created_at: ahora, updated_at: ahora, local_ids: [venta.local_id] };
+      registrado = { id: generarId(), cedula: p.cedula, nombre: p.nombrePropio, apellido: p.apellido, telefono: p.telefono, banco: p.banco, creado_por_nombre: sesion?.nombre ?? null, created_at: ahora, updated_at: ahora };
       lista.push(registrado);
     }
   }
-  const lineas = venta.items.filter((i) => i.precio_tipo !== 'divisas' && i.precio_lista !== undefined && i.precio_unitario > i.precio_lista).map((i) => `${i.cantidad} × ${i.nombre} ($${i.precio_unitario} cobrado, lista $${i.precio_lista})`);
+  const lineas = venta.items.filter((i) => i.precio_tipo !== 'divisas' && i.precio_tipo !== 'local' && i.precio_lista !== undefined && i.precio_unitario > (i.precio_local ?? i.precio_lista)).map((i) => `${i.cantidad} × ${i.nombre} ($${i.precio_unitario} cobrado, precio del local $${i.precio_local ?? i.precio_lista})`);
   const lineasDivisas = venta.items.filter((i) => i.precio_tipo === 'divisas' && i.comision_unidad !== undefined).map((i) => `${i.cantidad} × ${i.nombre} ($${i.precio_unitario} en divisas, lista $${i.precio_lista}; $${i.comision_unidad} al promotor por unidad)`);
   const textoPrecio = lineas.slice(0, 3).join('; ') + (lineas.length > 3 ? `; y ${lineas.length - 3} más` : '');
   const partes: string[] = [];
@@ -2818,11 +3323,69 @@ function anotarComisionPromotorDemo(db: LocalDB, venta: Venta, p: PromotorNormal
 }
 
 /** Venta ya guardada. `pendienteSincronizar`: se hizo sin conexión y el folio se asignará al sincronizar (folio = 0). */
-export type VentaRegistrada = Venta & { pendienteSincronizar?: boolean };
+export type VentaRegistrada = Venta & { pendienteSincronizar?: boolean; errorSincronizacion?: string };
 
-async function guardarRegistroDeVenta(registro: NuevaVenta): Promise<VentaRegistrada> {
+function comoVentaPendiente({ venta, error }: VentaPendiente): VentaRegistrada {
+  return { ...venta, id: venta.operacion_pos.id, folio: 0, pendienteSincronizar: true, errorSincronizacion: error };
+}
+
+async function confirmarVentaPos(venta: VentaPendiente['venta']): Promise<Venta | null> {
+  const id = venta.operacion_pos.id;
+  cobrosEnCurso.add(id);
+  try {
+    const confirmada = await ventasDb.insertarVenta(venta);
+    if (confirmada?.id !== id || !(confirmada.folio > 0)) return null;
+    quitarVentaPendiente(id);
+    return confirmada;
+  } catch (err) {
+    if (envioPosIncierto(err)) return null;
+    throw err;
+  } finally {
+    cobrosEnCurso.delete(id);
+  }
+}
+
+async function registrarVentaPos(registro: VentaPendiente['venta']): Promise<VentaRegistrada> {
+  const id = registro.operacion_pos.id;
+  const vendedor = registro.operacion_pos.vendedor_id;
+  const guardarEnCaja = () => {
+    const pendientes = leerVentasPendientes(vendedor);
+    const codigosPendientes = new Set(pendientes.flatMap(({ venta }) => venta.items.flatMap((item) => item.unidades ?? [])));
+    if (registro.items.some((item) => item.unidades?.some((codigo) => codigosPendientes.has(codigo)))) {
+      throw new Error('Una de estas piezas ya está en una venta pendiente de sincronizar.');
+    }
+    if (navigator.onLine === false || baseDatosSinConexion() || pendientes.some(({ venta }) => venta.local_id === registro.local_id)) {
+      const inventario = aplicarPendientesAProductos(leerCache<ProductoConInventario[]>(LS_CACHE_PRODUCTOS) ?? []);
+      const cantidades = new Map<string, number>();
+      for (const item of registro.items) {
+        const cantidad = (cantidades.get(item.producto_id) ?? 0) + item.cantidad;
+        cantidades.set(item.producto_id, cantidad);
+        const disponible = inventario.find((p) => p.id === item.producto_id)?.inventario.find((i) => i.local_id === registro.local_id)?.stock_actual ?? 0;
+        if (cantidad > disponible) throw new Error(`El stock guardado de «${item.nombre}» en este local es insuficiente.`);
+      }
+    }
+    guardarVentaPendiente({ venta: registro });
+  };
+  if (navigator.locks) await navigator.locks.request(`easystem:guardar-pos:${vendedor}`, guardarEnCaja);
+  else guardarEnCaja();
+  try {
+    if (navigator.onLine && !baseDatosSinConexion()) {
+      const venta = await confirmarVentaPos(registro);
+      if (venta) return venta;
+    }
+    return comoVentaPendiente({ venta: registro });
+  } catch (err) {
+    if (err instanceof ErrorDeApi && err.status === 401) return comoVentaPendiente({ venta: registro });
+    quitarVentaPendiente(id);
+    throw err;
+  } finally {
+    notificarColaPos();
+  }
+}
+
+async function guardarRegistroDeVenta(registro: NuevaVenta, demo?: LocalDB): Promise<VentaRegistrada> {
   if (!modoServidor) {
-    const db = leerDB();
+    const db = demo ?? leerDB();
     const ventas = db.ventas ?? (db.ventas = []);
     // Precio de promotor: se aplican las mismas reglas que el servidor (autorización vigente y de esta venta; la comisión se calcula aquí)
     const { autorizacion_precio, ...base } = registro;
@@ -2830,12 +3393,17 @@ async function guardarRegistroDeVenta(registro: NuevaVenta): Promise<VentaRegist
     let promotorNormalizado: PromotorNormalizado | null = null;
     if (tienePrecioDePromotor(registro.items)) {
       const aut = autorizacion_precio ? autorizacionesDemo.get(autorizacion_precio) : undefined;
-      const desviadas = registro.items.filter((i) => i.precio_lista !== undefined && Math.abs(i.precio_unitario - i.precio_lista) > 0.005);
+      const desviadas = registro.items.filter(precioModificado);
       // En modo local no hay promotor: lo que se haya enviado se ignora
       const promotorVenta = normalizarPromotor(aut?.modo === 'local' ? null : registro.promotor);
       if (!promotorVenta.ok) throw new Error(promotorVenta.mensaje);
       if (!aut || aut.vence_en < Date.now() || aut.promotor_clave !== promotorVenta.promotor.clave || desviadas.some((i) => Math.abs((aut.lineas.get(i.producto_id) ?? -1) - i.precio_unitario) > 0.005)) {
         throw new Error('El precio no está autorizado o la autorización venció. Vuelve a pedirla.');
+      }
+      if (aut.modo === 'mixto') {
+        for (const item of desviadas) {
+          if (aut.preciosLocales?.get(item.producto_id) !== item.precio_local) throw new Error('El precio del local no está autorizado.');
+        }
       }
       if (aut.modo === 'divisas') {
         // Descuento por pagar en divisas: solo precios menores y TODO el cobro en dólares en efectivo o Binance (misma regla del servidor)
@@ -2862,7 +3430,7 @@ async function guardarRegistroDeVenta(registro: NuevaVenta): Promise<VentaRegist
     base.items = base.items.map((item) => {
       const { codigos_manuales, autorizacion_codigo, precio_tipo: _tipo, comision_unidad: _comision, ...sinTipo } = item;
       const limpio: VentaItem =
-        modoLocal && sinTipo.precio_lista !== undefined
+        (modoLocal || (autDemo?.modo === 'mixto' && sinTipo.precio_unitario === sinTipo.precio_local)) && sinTipo.precio_lista !== undefined
           ? { ...sinTipo, precio_tipo: 'local' }
           : modoDivisas && sinTipo.precio_lista !== undefined
             ? { ...sinTipo, precio_tipo: 'divisas', comision_unidad: autDemo?.comisiones?.get(sinTipo.producto_id) ?? 0 }
@@ -2895,7 +3463,8 @@ async function guardarRegistroDeVenta(registro: NuevaVenta): Promise<VentaRegist
     }
     // La comisión del promotor queda anotada en Pendientes (y el promotor en el directorio), como hace el servidor en el lote de la venta
     if (promotorNormalizado && (venta.comision ?? 0) > 0) anotarComisionPromotorDemo(db, venta, promotorNormalizado, await obtenerSesionActual());
-    guardarDB(db);
+    if (demo) guardarDBEstricto(db, 'No se pudo guardar la orden de Cashea en el navegador.');
+    else guardarDB(db);
     return venta;
   }
 
@@ -2948,14 +3517,8 @@ function ajustarPagos(
 }
 
 /**
- * Registra una venta del POS: cada línea del carrito sale del inventario como un
- * movimiento SALIDA y después se guarda el registro de la venta (cliente, tipo
- * de cobro, total y detalle con los precios del momento).
- * Nota: las líneas se procesan en secuencia y no son atómicas entre sí -- si el
- * stock alcanza para las primeras pero no para una posterior, esas primeras
- * quedan registradas (y la venta se guarda solo con ellas) y se lanza
- * VentaIncompletaError. Una venta transaccional real requeriría una función RPC
- * de Postgres.
+ * El cobro normal se guarda primero en este equipo y el servidor confirma la venta con su inventario.
+ * El demo y los cobros con autorizaciones conservan el flujo de movimientos por línea.
  */
 export async function registrarVenta(items: VentaItem[], datos: DatosVenta): Promise<VentaRegistrada> {
   if (items.length === 0) throw new Error('El carrito está vacío.');
@@ -2964,10 +3527,8 @@ export async function registrarVenta(items: VentaItem[], datos: DatosVenta): Pro
   if (sinPrecio.length > 0) throw new Error(mensajeSinPrecio(sinPrecio));
   const local_id = await exigirLocal('vender');
 
-  // Cobro rápido del Local Vidrios: sin datos del cliente la venta se guarda como «sin datos»
   const contextoVenta = await obtenerContextoLocal();
-  const localEsVidrios = contextoVenta?.local?.tipo === 'vidrios';
-  const sinDatos = (!datos.cliente || clienteVacio(datos.cliente)) && localEsVidrios;
+  const sinDatos = !datos.cliente || clienteVacio(datos.cliente);
   const cliente = sinDatos
     ? { ...CLIENTE_SIN_DATOS }
     : {
@@ -2990,9 +3551,16 @@ export async function registrarVenta(items: VentaItem[], datos: DatosVenta): Pro
     throw new Error('El redondeo de un pago en bolívares no es válido: pasa del límite o no corresponde al tipo de cobro.');
   }
   const totalSolicitado = totalDeItems(items);
+  const cashea = datos.cashea ? prepararCashea(datos.cashea, totalSolicitado) : null;
+  if (cashea && !contextoVenta?.locales.some((local) => local.id === local_id && local.cashea_habilitado)) {
+    throw new Error('Cashea está desactivado en este local.');
+  }
   validarVuelto(datos.vuelto, 'El vuelto', METODOS_VUELTO);
   const totalPagos = Math.round((datos.pagos.reduce((suma, p) => suma + p.monto_usd, 0) - (datos.vuelto?.monto_usd ?? 0)) * 100) / 100;
-  if (Math.abs(totalPagos - totalSolicitado) > 0.011) {
+  if (cashea && totalPagos !== cashea.inicial_usd) {
+    throw new Error('Los pagos, menos el vuelto, deben sumar la inicial de Cashea.');
+  }
+  if (!cashea && Math.abs(totalPagos - totalSolicitado) > 0.011) {
     throw new Error(`Los pagos (menos el vuelto) suman ${totalPagos.toFixed(2)} y la venta es de ${totalSolicitado.toFixed(2)} dólares: deben coincidir.`);
   }
   if (!(datos.tasa_cambio > 0)) throw new Error('Falta la tasa del dólar del día. Regístrala e inténtalo de nuevo.');
@@ -3003,7 +3571,7 @@ export async function registrarVenta(items: VentaItem[], datos: DatosVenta): Pro
     const pp = datos.precioPromotor;
     if (!pp) throw new Error('Hay productos con precio distinto al del catálogo: pide la autorización de un encargado.');
     if (pp.autorizacion.vence_en < Date.now() + 15_000) throw new Error('La autorización del precio venció. Vuelve a pedirla.');
-    if (modoServidor && typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (modoServidor && (navigator.onLine === false || baseDatosSinConexion())) {
       throw new Error('Para vender con precio de promotor necesitas conexión: la autorización se comprueba en el servidor.');
     }
     if (!modoServidor && !autorizacionesDemo.has(pp.autorizacion.token)) throw new Error('La autorización del precio no es válida. Vuelve a pedirla.');
@@ -3043,7 +3611,9 @@ export async function registrarVenta(items: VentaItem[], datos: DatosVenta): Pro
   if (datos.esperaId) {
     if (modoServidor && typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('Para cobrar una venta en espera necesitas conexión.');
     const abiertas = await listarEspera();
-    if (!abiertas.some((e) => e.id === datos.esperaId)) throw new Error('Esa venta en espera ya se cobró o se liberó. Vuelve a armar el carrito.');
+    const espera = abiertas.find((e) => e.id === datos.esperaId);
+    if (!espera) throw new Error('Esa venta en espera ya se cobró o se liberó. Vuelve a armar el carrito.');
+    if (!conservaUnidadesEnEspera(espera.items ?? [], items)) throw new Error('Para cobrar esta espera, conserva las mismas etiquetas con las que se guardó.');
   }
 
   // Pago móvil = referencia de 4 dígitos, comprobada ANTES de tocar el inventario (ya no se pide captura)
@@ -3051,9 +3621,30 @@ export async function registrarVenta(items: VentaItem[], datos: DatosVenta): Pro
   const referenciaPagoMovil = conPagoMovil ? (datos.referenciaPagoMovil ?? '').trim() : '';
   if (conPagoMovil && !/^\d{4}$/.test(referenciaPagoMovil)) throw new Error('Escribe la referencia del pago móvil: son exactamente 4 dígitos.');
 
-  const registradas: VentaItem[] = [];
+  const vendedorPos = modoServidor ? contextoVenta?.sesion.id : undefined;
+  const admitePosAtomico = !datos.esperaId &&
+    !danadosVenta && !items.some((item) => item.codigos_manuales?.length || item.instalacion_por === 'PROMOTOR');
+  if (cashea && !admitePosAtomico) {
+    throw new Error('Cashea requiere una venta directa con etiquetas válidas y sin bajas ni instalación de promotor.');
+  }
+  if (cashea && modoServidor && (!vendedorPos || navigator.onLine === false || baseDatosSinConexion())) {
+    throw new Error('Para registrar Cashea necesitas conexión con el sistema.');
+  }
+  const operacionPos = vendedorPos && admitePosAtomico
+    ? { id: (cashea && datos.operacionCasheaId) || crypto.randomUUID(), vendedor_id: vendedorPos }
+    : undefined;
+  if (operacionPos) vendedorColaPos = operacionPos.vendedor_id;
+  if (modoServidor && !operacionPos && (!navigator.onLine || baseDatosSinConexion())) {
+    throw new Error('Esta venta necesita conexión. Los cobros normales se pueden guardar sin conexión.');
+  }
+
+  const demoCashea = cashea && !modoServidor ? leerDB() : null;
+  if (cashea && demoCashea?.ventas?.some((venta) => venta.cashea?.orden === cashea.orden)) {
+    throw new Error('Esta orden de Cashea ya se registró. Búscala en Ventas realizadas.');
+  }
+  const registradas: VentaItem[] = operacionPos ? items : [];
   let fallo: unknown = null;
-  for (const item of items) {
+  for (const item of operacionPos || demoCashea ? [] : items) {
     try {
       // La autorización y la nota de las piezas defectuosas nunca se guardan en la venta
       const { autorizacion_danados: _token, danados_nota: nota, ...base } = item;
@@ -3095,6 +3686,14 @@ export async function registrarVenta(items: VentaItem[], datos: DatosVenta): Pro
       break;
     }
   }
+  if (demoCashea) {
+    for (const item of items) {
+      const movimiento = aplicarMovimientoDemo(demoCashea, {
+        producto_id: item.producto_id, tipo: 'SALIDA', cantidad: item.cantidad, unidad_codigos: item.unidades, motivo: 'Venta POS',
+      }, local_id);
+      registradas.push({ ...item, unidades: movimiento.unidad_codigos ?? undefined, movimiento_id: movimiento.id });
+    }
+  }
   if (registradas.length === 0) {
     throw fallo; // se puede reintentar tal cual
   }
@@ -3107,6 +3706,7 @@ export async function registrarVenta(items: VentaItem[], datos: DatosVenta): Pro
       : ajustarPagos(datos.pagos, datos.vuelto ?? null, totalSolicitado, totalUsd, datos.tasa_cambio);
   const { pagos, vuelto } = reparto;
   const registro: NuevaVenta = {
+    ...(cashea ? { cashea } : {}),
     fecha: new Date().toISOString(),
     local_id,
     cliente_cedula: cliente.cedula,
@@ -3137,6 +3737,21 @@ export async function registrarVenta(items: VentaItem[], datos: DatosVenta): Pro
         : null,
   };
   const ids = registradas.map((i) => i.producto_id);
+  if (cashea && operacionPos) {
+    const operacion = { ...registro, operacion_pos: operacionPos };
+    const pendientes = leerVentasPendientes(operacionPos.vendedor_id);
+    const codigos = new Set(pendientes.flatMap(({ venta }) => venta.items.flatMap((item) => item.unidades ?? [])));
+    if (items.some((item) => item.unidades?.some((codigo) => codigos.has(codigo)))) {
+      throw new Error('Una de estas piezas ya está en una venta pendiente de sincronizar.');
+    }
+    const venta = await ventasDb.insertarVenta(operacion);
+    if (venta?.id !== operacionPos.id || !(venta.folio > 0)) {
+      throw new ErrorDeApi('No se pudo confirmar la orden de Cashea. Reintenta con la misma orden.', 503);
+    }
+    return venta;
+  }
+  if (demoCashea) return guardarRegistroDeVenta(registro, demoCashea);
+  if (operacionPos) return registrarVentaPos({ ...registro, operacion_pos: operacionPos });
 
   let venta: VentaRegistrada;
   try {
@@ -3190,6 +3805,10 @@ export async function buscarCliente(cedula: string): Promise<ClienteConocido | n
   return { cedula: clave, nombre, apellido: nombre === v.cliente_nombre ? '' : apellido, telefono: v.cliente_telefono };
 }
 
+export function corregirPrecioVenta(id: string, datos: CorreccionPrecioVenta) {
+  return ventasDb.corregirPrecioVenta(id, datos);
+}
+
 export async function listarVentas(opciones: { desde?: Date; hasta?: Date; limite?: number; localId?: string } = {}): Promise<VentaRegistrada[]> {
   const limite = opciones.limite ?? 1000;
   // `localId` fuerza un local concreto (el cuadre de caja de un local que no es el activo)
@@ -3212,17 +3831,35 @@ export async function listarVentas(opciones: { desde?: Date; hasta?: Date; limit
   } catch (err) {
     if (!esErrorDeRed(err)) throw err;
     console.warn('[EASYSTEM] Sin conexión con el servidor; usando las ventas guardadas localmente.', err);
-    remotas = (leerCache<Venta[]>(LS_CACHE_VENTAS) ?? []).filter(enRango).filter(delAlcance);
+    remotas = (await leerRegistrosCacheadosPorLocal<Venta>(LS_CACHE_VENTAS)).filter(enRango).filter(delAlcance);
   }
 
-  const pendientes: VentaRegistrada[] = leerColaVentas()
+  const sesion = await obtenerSesionActual();
+  const idsConfirmados = new Set(remotas.map((v) => v.id));
+  const nuevasPendientes = leerVentasPendientes(sesion?.id).map(comoVentaPendiente).filter((v) => !idsConfirmados.has(v.id));
+  const pendientes: VentaRegistrada[] = [...nuevasPendientes, ...leerColaVentas()
     .map((v, i) => ({ ...v, id: `pendiente-${i}-${v.fecha}`, folio: 0, pendienteSincronizar: true }))
+  ]
     .filter(enRango)
     .filter(delAlcance);
   return [...pendientes, ...remotas].sort(masNuevasPrimero).slice(0, limite);
 }
 
 // ----------------------------------------------------------------------------
+export async function buscarVentaPorUnidad(lectura: string): Promise<Venta | null> {
+  const codigo = normalizarCodigoUnidad(lectura);
+  if (!codigo) throw new Error('Escanea el QR de la etiqueta de la pieza vendida.');
+  const alcance = await alcanceActual();
+  if (modoServidor) return ventasDb.buscarVentaPorUnidad(codigo, alcance.localId);
+  const sesion = await obtenerSesionActual();
+  if (!sesion || sesion.rol === 'contador') return null;
+  return (leerDB().ventas ?? [])
+    .filter((v) => (alcance.todos || (v.local_id ?? LOCAL_ACCESORIOS_ID) === alcance.localId)
+      && (esGerencia(sesion.rol) || v.vendedor_nombre === sesion.nombre)
+      && v.items.some((i) => i.unidades?.includes(codigo)))
+    .sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime() || b.folio - a.folio)[0] ?? null;
+}
+
 // Devoluciones y cambios de producto
 // ----------------------------------------------------------------------------
 
@@ -3331,12 +3968,19 @@ export async function eliminarVentas(ids: string[], opciones: { simular?: boolea
  * tocan. Sirve para limpiar las ventas de prueba. Por defecto usa el local activo (en «Todos los locales» no se puede). Con `simular`
  * solo cuenta lo que haría. Necesita conexión.
  */
-export async function resetearVentas(opciones: { localId?: string; simular?: boolean } = {}): Promise<ResultadoReseteoVentas> {
-  if ((await obtenerSesionActual())?.rol !== 'administrador') throw new Error('Solo el administrador puede resetear las ventas.');
+export async function resetearVentas(opciones: { localId?: string; simular?: boolean; confirmacion?: string; clave?: string } = {}): Promise<ResultadoReseteoVentas> {
+  const sesion = await obtenerSesionActual();
+  if (sesion?.rol !== 'administrador') throw new Error('Solo el administrador puede resetear las ventas.');
   const localId = opciones.localId ?? (await exigirLocal('resetear las ventas de un local'));
   if (modoServidor) {
     if (!obtenerEstadoConexion().online) throw new Error('Resetear las ventas necesita conexión a internet.');
-    return ventasDb.resetearVentas({ localId, simular: opciones.simular });
+    return ventasDb.resetearVentas({ ...opciones, localId });
+  }
+  if (!opciones.simular) {
+    if (opciones.confirmacion?.trim() !== 'RESETEAR' || !opciones.clave) throw new Error('Escribe RESETEAR e introduce tu contraseña de administrador.');
+    if (verificarSupervisorDemo(sesion.email, opciones.clave, localId, true)?.id !== sesion.id) {
+      throw new Error('La contraseña del administrador no es correcta.');
+    }
   }
 
   // Modo demo (LocalStorage): mismas reglas que el servidor
@@ -3426,15 +4070,17 @@ export async function listarDevoluciones(opciones: { limite?: number; ventaId?: 
   } catch (err) {
     if (!esErrorDeRed(err)) throw err;
     console.warn('[EASYSTEM] Sin conexión con el servidor; usando las devoluciones guardadas localmente.', err);
-    return (leerCache<Devolucion[]>(LS_CACHE_DEVOLUCIONES) ?? []).filter(pasa).slice(0, limite);
+    return (await leerRegistrosCacheadosPorLocal<Devolucion>(LS_CACHE_DEVOLUCIONES)).filter(pasa).slice(0, limite);
   }
 }
 
 export interface DatosDevolucion {
+  cashea_ajuste?: string;
+  cashea_reembolso_usd?: number;
   /** La venta original (ya guardada: con id y folio reales) */
   venta: Venta;
   /** Líneas de la venta que el cliente devuelve, con la cantidad (≤ lo vendido que aún no se devolvió) */
-  devueltos: { producto_id: string; cantidad: number }[];
+  devueltos: LineaDevuelta[];
   /** Productos entregados a cambio, a su precio vigente (vacío = devolución simple) */
   nuevos: VentaItem[];
   motivo: string;
@@ -3448,20 +4094,8 @@ export interface DatosDevolucion {
   registrado_nombre?: string;
 }
 
-/** Lo que ya se devolvió de cada producto de una venta, sumando todas sus devoluciones. */
-function cantidadesYaDevueltas(devoluciones: Devolucion[]): Map<string, number> {
-  const mapa = new Map<string, number>();
-  for (const d of devoluciones) {
-    for (const i of d.items_devueltos) mapa.set(i.producto_id, (mapa.get(i.producto_id) ?? 0) + i.cantidad);
-  }
-  return mapa;
-}
-
 /**
- * Registra una devolución o un cambio de producto de una venta. Lo devuelto entra al inventario
- * (ENTRADA) y lo entregado a cambio sale (SALIDA); después se guarda el registro con la diferencia
- * y su cobro o reembolso. Es una operación de administrador (la base de datos exige rol
- * administrador para las ENTRADAS y para el registro) y necesita conexión.
+ * Registra una devolución o cambio. La entrada, la salida y su registro se guardan juntos.
  */
 export async function registrarDevolucion(datos: DatosDevolucion): Promise<Devolucion> {
   const { venta } = datos;
@@ -3476,29 +4110,13 @@ export async function registrarDevolucion(datos: DatosDevolucion): Promise<Devol
   if (!(datos.tasa_cambio > 0)) throw new Error('Falta la tasa del dólar del día. Regístrala e inténtalo de nuevo.');
   if (datos.devueltos.length === 0) throw new Error('Indica qué producto se devuelve.');
 
-  // 1) Cantidades: no se puede devolver más de lo vendido (descontando devoluciones anteriores)
-  const previas = await listarDevoluciones({ ventaId: venta.id });
-  const ya = cantidadesYaDevueltas(previas);
-  // Las unidades concretas que ya volvieron en devoluciones anteriores no se pueden devolver otra vez
-  const codigosYaDevueltos = new Set(previas.flatMap((d) => d.items_devueltos.flatMap((i) => i.unidades ?? [])));
-  const itemsDevueltos: VentaItem[] = [];
-  for (const d of datos.devueltos) {
-    const original = venta.items.find((i) => i.producto_id === d.producto_id);
-    if (!original) throw new Error('Uno de los productos a devolver no pertenece a esa venta.');
-    if (!Number.isInteger(d.cantidad) || d.cantidad <= 0) throw new Error(`La cantidad de "${original.nombre}" debe ser un número entero mayor a 0.`);
-    const disponible = original.cantidad - (ya.get(d.producto_id) ?? 0);
-    if (d.cantidad > disponible) {
-      throw new Error(`De "${original.nombre}" solo se pueden devolver ${disponible} unidad(es) (vendidas ${original.cantidad}, ya devueltas ${original.cantidad - disponible}).`);
-    }
-    // Vuelven las MISMAS unidades vendidas (con su etiqueta); si la venta no las registró, entran unidades nuevas
-    const unidades = (original.unidades ?? []).filter((c) => !codigosYaDevueltos.has(c)).slice(0, d.cantidad);
-    itemsDevueltos.push({ ...original, cantidad: d.cantidad, unidades: unidades.length ? unidades : undefined });
-  }
+  const sesion = await obtenerSesionActual();
+  if (!esGerencia(sesion?.rol)) throw new Error('Tu rol no puede registrar devoluciones.');
   if (datos.nuevos.some((n) => !Number.isInteger(n.cantidad) || n.cantidad <= 0 || !(n.precio_unitario >= 0))) {
     throw new Error('Revisa los productos de reemplazo: cantidad entera mayor a 0.');
   }
   const reemplazoSinPrecio = [...new Set(datos.nuevos.filter((n) => !(n.precio_unitario > 0)).map((n) => n.nombre))];
-  if (datos.nuevos.length && !esGlobal((await obtenerSesionActual())?.rol)) {
+  if (datos.nuevos.length && !esGlobal(sesion?.rol)) {
     const catalogo = await listarProductos({ localId: venta.local_id });
     const precios = new Map(catalogo.map((p) => [p.id, p.precio_venta]));
     for (const item of datos.nuevos) {
@@ -3510,16 +4128,27 @@ export async function registrarDevolucion(datos: DatosDevolucion): Promise<Devol
   }
   if (reemplazoSinPrecio.length > 0) throw new Error(mensajeSinPrecio(reemplazoSinPrecio));
 
+  const db = modoServidor ? null : leerDB();
+  const previas = db ? (db.devoluciones ?? []).filter((d) => d.venta_id === venta.id) : await listarDevoluciones({ ventaId: venta.id, localId: venta.local_id });
+  const itemsDevueltos = prepararItemsDevueltos(venta.items, previas.flatMap((d) => d.items_devueltos), datos.devueltos);
+
   // 2) Dinero: la diferencia decide si el cliente paga o se le reembolsa
   const centavos = (n: number) => Math.round(n * 100) / 100;
   const totalDevuelto = centavos(itemsDevueltos.reduce((suma, i) => suma + i.precio_unitario * i.cantidad, 0));
   const totalNuevo = centavos(datos.nuevos.reduce((suma, i) => suma + i.precio_unitario * i.cantidad, 0));
   const diferencia = centavos(totalNuevo - totalDevuelto);
+  const ajusteCashea = venta.cashea ? datos.cashea_ajuste?.trim().toUpperCase() : null;
+  if (venta.cashea && (!ajusteCashea || ajusteCashea.length > 100)) {
+    throw new Error('Tramita primero el ajuste en Cashea y registra la referencia del portal.');
+  }
+  if (ajusteCashea && previas.some((previa) => previa.cashea_ajuste?.toUpperCase() === ajusteCashea)) {
+    throw new Error('Este ajuste de Cashea ya fue registrado.');
+  }
 
   let pagos: PagoVenta[] | null = null;
   let vuelto: DineroEntregado | null = null;
   let reembolso: DineroEntregado | null = null;
-  if (diferencia > 0.01) {
+  if (diferencia > (venta.cashea ? 0 : 0.01)) {
     pagos = datos.pagos ?? [];
     vuelto = datos.vuelto ?? null;
     if (pagos.length === 0 || pagos.some((p) => !METODOS_PAGO.some((m) => m.valor === p.metodo) || !(p.monto_usd > 0))) {
@@ -3530,43 +4159,33 @@ export async function registrarDevolucion(datos: DatosDevolucion): Promise<Devol
     if (Math.abs(neto - diferencia) > 0.011) {
       throw new Error(`Los pagos (menos el vuelto) suman ${neto.toFixed(2)} y la diferencia a cobrar es ${diferencia.toFixed(2)} dólares: deben coincidir.`);
     }
-  } else if (diferencia < -0.01) {
-    const metodo = datos.reembolso_metodo;
-    if (!metodo || !METODOS_REEMBOLSO.includes(metodo)) throw new Error('Indica con qué tipo de cobro se devuelve el dinero al cliente.');
-    const usd = centavos(-diferencia);
-    reembolso = { metodo, monto_usd: usd, monto_bs: esMetodoBolivares(metodo) ? convertirABs(usd, datos.tasa_cambio) : null };
-  }
-
-  // 3) Inventario. Primero lo que SALE (puede fallar por stock y entonces no se ha tocado nada más)
-  const salidas: VentaItem[] = [];
-  const motivoSalida = `Cambio de producto, venta #${venta.folio}`;
-  for (const n of datos.nuevos) {
-    try {
-      const movimiento = await registrarMovimiento({ producto_id: n.producto_id, tipo: 'SALIDA', cantidad: n.cantidad, motivo: motivoSalida, local_id: venta.local_id, unidad_codigos: n.unidades });
-      salidas.push(movimiento.unidad_codigos?.length ? { ...n, unidades: movimiento.unidad_codigos } : n);
-    } catch (err) {
-      // Deshace lo que alcanzó a salir para no dejar el inventario a medias (las mismas unidades vuelven a estar disponibles)
-      for (const hecha of salidas) {
-        await registrarMovimiento({ producto_id: hecha.producto_id, tipo: 'ENTRADA', cantidad: hecha.cantidad, motivo: 'Reverso: cambio de producto no completado', local_id: venta.local_id, unidad_codigos: hecha.unidades }).catch(() => undefined);
+  } else if (diferencia < (venta.cashea ? 0 : -0.01)) {
+    let usd = centavos(-diferencia);
+    if (venta.cashea) {
+      const yaDevuelto = previas.reduce((suma, previa) => suma + (previa.reembolso?.monto_usd ?? 0), 0);
+      const maximo = Math.min(usd, Math.max(0, centavos(venta.cashea.inicial_usd - yaDevuelto)));
+      const efectivo = datos.cashea_reembolso_usd ?? NaN;
+      if (!Number.isFinite(efectivo) || efectivo !== centavos(efectivo) || efectivo < 0 || efectivo > maximo) {
+        throw new Error(`Escribe el reembolso hecho en caja, entre $0.00 y $${maximo.toFixed(2)}.`);
       }
-      throw err;
+      usd = efectivo;
+    }
+    const metodo = datos.reembolso_metodo;
+    if (usd > 0) {
+      if (!metodo || !METODOS_REEMBOLSO.includes(metodo)) throw new Error('Indica con qué tipo de cobro se devuelve el dinero al cliente.');
+      reembolso = { metodo, monto_usd: usd, monto_bs: esMetodoBolivares(metodo) ? convertirABs(usd, datos.tasa_cambio) : null };
     }
   }
-  for (const d of itemsDevueltos) {
-    await registrarMovimiento({ producto_id: d.producto_id, tipo: 'ENTRADA', cantidad: d.cantidad, motivo: `Devolución, venta #${venta.folio}`, local_id: venta.local_id, unidad_codigos: d.unidades }).catch((err) => {
-      throw new Error(`No se pudo devolver "${d.nombre}" al inventario: ${err instanceof Error ? err.message : err}`);
-    });
-  }
 
-  // 4) Registro
   const registro: NuevaDevolucion = {
+    ...(ajusteCashea ? { cashea_ajuste: ajusteCashea } : {}),
     fecha: new Date().toISOString(),
     local_id: venta.local_id,
     venta_id: venta.id,
     venta_folio: venta.folio,
     motivo,
     items_devueltos: itemsDevueltos,
-    items_nuevos: salidas,
+    items_nuevos: datos.nuevos,
     total_devuelto: totalDevuelto,
     total_nuevo: totalNuevo,
     diferencia,
@@ -3576,19 +4195,22 @@ export async function registrarDevolucion(datos: DatosDevolucion): Promise<Devol
     reembolso,
     registrado_nombre: datos.registrado_nombre ?? null,
   };
-  try {
-    if (!modoServidor) {
-      const db = leerDB();
-      const lista = db.devoluciones ?? (db.devoluciones = []);
-      const devolucion: Devolucion = { ...registro, id: generarId(), folio: lista.reduce((m, d) => Math.max(m, d.folio), 0) + 1 };
-      lista.unshift(devolucion);
-      guardarDB(db);
-      return devolucion;
-    }
-    return await devolucionesDb.insertarDevolucion(registro);
-  } catch (err) {
-    throw new Error(`El inventario ya se ajustó, pero no se pudo guardar el registro de la devolución: ${err instanceof Error ? err.message : err}`);
-  }
+  if (!db) return devolucionesDb.insertarDevolucion(registro);
+
+  const mover = (items: VentaItem[], tipo: TipoMovimientoManual, concepto: string) => items.map((item) => {
+    const movimiento = aplicarMovimientoDemo(db, {
+      producto_id: item.producto_id, tipo, cantidad: item.cantidad, unidad_codigos: item.unidades,
+      motivo: `${concepto}, venta #${venta.folio}`,
+    }, venta.local_id);
+    return { ...item, unidades: movimiento.unidad_codigos?.length ? movimiento.unidad_codigos : undefined };
+  });
+  registro.items_nuevos = mover(registro.items_nuevos, 'SALIDA', 'Cambio de producto');
+  registro.items_devueltos = mover(registro.items_devueltos, 'ENTRADA', 'Devolución');
+  const lista = db.devoluciones ?? (db.devoluciones = []);
+  const devolucion: Devolucion = { ...registro, id: generarId(), folio: lista.reduce((m, d) => Math.max(m, d.folio), 0) + 1 };
+  lista.unshift(devolucion);
+  guardarDBEstricto(db, 'No se pudo guardar la devolución en el almacenamiento del navegador.');
+  return devolucion;
 }
 
 // ----------------------------------------------------------------------------
@@ -3774,7 +4396,8 @@ export async function listarRepuestosOrden(id: string): Promise<RepuestoDisponib
   return db.inventario.flatMap((i) => {
     const p = productos.get(i.producto_id);
     const nombre = nombres.get(i.local_id);
-    if (!p || !nombre || i.stock_actual <= 0 || !permiteOrigenRepuesto(orden.local_id, i.local_id, p.categoria)) return [];
+    if (!p || !nombre || i.stock_actual <= 0 || !puedeOperarLocalRestringido(i.local_id, sesion.rol, sesion.id) ||
+        !permiteOrigenRepuesto(orden.local_id, i.local_id, p.categoria)) return [];
     return [{ id: p.id, nombre: p.nombre, codigo_barras: p.codigo_barras, referencia: p.referencia, categoria: p.categoria,
       precio_venta: p.precio_venta, stock_actual: i.stock_actual, origen_local_id: i.local_id, origen_local_nombre: nombre }];
   }).sort((a, b) => Number(b.origen_local_id === orden.local_id) - Number(a.origen_local_id === orden.local_id) || a.nombre.localeCompare(b.nombre));
@@ -3851,6 +4474,9 @@ export async function quitarRepuestoOrden(id: string, productoId: string, origen
   if (orden.estado === 'entregado') throw new Error('Esa orden ya fue entregada y no se puede modificar.');
   const repuesto = orden.repuestos.find((r) => r.producto_id === productoId && (r.origen_local_id ?? orden.local_id) === (origen ?? orden.local_id));
   if (!repuesto) throw new Error('Ese repuesto no está en la orden.');
+  if (!puedeOperarLocalRestringido(repuesto.origen_local_id ?? orden.local_id, sesion.rol, sesion.id)) {
+    throw new Error('No tienes acceso a ese local.');
+  }
 
   await registrarMovimiento({
     producto_id: productoId,
@@ -3943,7 +4569,7 @@ export async function listarTecnicosDeLocal(localId?: string | null): Promise<Te
  */
 export async function cobrarOrdenServicio(id: string, cobro: CobroOrdenServicio): Promise<OrdenServicio> {
   const sesion = await obtenerSesionActual();
-  if (!sesion || !['administrador', 'gerente', 'supervisor', 'encargado', 'vendedor'].includes(sesion.rol)) {
+  if (!sesion || !(esGerencia(sesion.rol) || sesion.rol === 'vendedor')) {
     throw new Error('Tu rol no tiene permiso para cobrar reparaciones.');
   }
   if (modoServidor) return ordenesDb.cobrarOrden(id, cobro);
@@ -3995,7 +4621,7 @@ export async function pagarTecnicosOrdenes(ids: string[]): Promise<ResultadoPago
   if (unicos.length === 0 || unicos.length > 200) throw new Error('Indica entre 1 y 200 órdenes.');
   if (modoServidor) return ordenesDb.pagarTecnicos(unicos);
 
-  const alcance = veTodosLosLocales(sesion.rol) ? null : sesion.local_id;
+  const alcance = veTodosLosLocales(sesion.rol, sesion.local_id) ? null : sesion.local_id;
   const db = leerDB();
   const pendientes = (db.ordenes ?? []).filter(
     (o) => unicos.includes(o.id) && (!alcance || o.local_id === alcance) && o.cobrado_en && o.pago_tecnico_usd != null && !o.tecnico_pagado_en
@@ -4201,6 +4827,87 @@ async function exigirAccesoNomina(): Promise<void> {
 }
 
 const textoLimpio = (v: string | null | undefined) => (v ?? '').trim().replace(/\s+/g, ' ');
+
+export async function cargarNominaSemanal(inicio: string): Promise<NominaSemanal> {
+  await exigirAccesoNomina();
+  if (modoServidor) return nominaDb.cargarSemanal(inicio);
+  const fechaPago = horaCaracas();
+  const fechaValor = fechaEuroSemana(inicio);
+  return {
+    fechaPago,
+    fechaValor,
+    tasa: { fecha_valor: fechaValor, tasa: 1000, fuente: 'Demo' },
+    tasaUsd: 900,
+    pagos: (leerDB().pagosSemanales ?? []).filter((p) => p.semana_inicio === inicio),
+  };
+}
+
+export async function confirmarTasaNomina(fechaValor: string, tasa: number, inicio: string) {
+  await exigirAccesoNomina();
+  if (!modoServidor) throw new Error('El modo demo usa una tasa de ejemplo.');
+  return nominaDb.confirmarTasaEuro(fechaValor, tasa, inicio);
+}
+
+export async function guardarPagoSemanal(datos: DatosPagoSemanal, empleado: Empleado, comprobante?: Blob) {
+  await exigirAccesoNomina();
+  const confirmar = datos.confirmar;
+  if (modoServidor) {
+    const comprobantePath = confirmar && comprobante
+      ? await nominaDb.subirComprobante(empleado.local_id, empleado.id, datos.inicio, comprobante)
+      : undefined;
+    try {
+      return await nominaDb.guardarSemanal({ ...datos, confirmar: confirmar ? { ...confirmar, comprobantePath } : undefined });
+    } catch (err) {
+      // Una respuesta perdida puede ocultar un pago confirmado que ya usa el archivo.
+      if (err instanceof ErrorDeApi && err.status >= 400 && err.status < 500) {
+        void nominaDb.eliminarComprobante(comprobantePath).catch(() => {});
+      }
+      throw err;
+    }
+  }
+
+  const path = confirmar && comprobante ? await blobADataUrl(comprobante) : null;
+  const db = leerDB();
+  const actual = (db.empleados ?? []).find((e) => e.id === datos.empleadoId);
+  const hoy = horaCaracas();
+  const fin = semanaNomina(datos.inicio).fin;
+  if (!actual || actual.tipo !== 'FIJO' || actual.estado !== 'ACTIVO' || datos.inicio > hoy) {
+    throw new Error('El empleado no está disponible para esta semana.');
+  }
+  const pagos = db.pagosSemanales ?? (db.pagosSemanales = []);
+  const indice = pagos.findIndex((p) => p.empleado_id === actual.id && p.semana_inicio === datos.inicio);
+  if (pagos[indice]?.pagado_en) throw new Error('El pago de esta semana ya está registrado.');
+  for (let i = 0; i < 7; i += 1) {
+    const dia = moverFechaNomina(datos.inicio, i);
+    if ((datos.dias & (1 << i)) && (dia < actual.fecha_ingreso || dia > hoy)) throw new Error('Solo puedes marcar días trabajados desde el ingreso y hasta hoy.');
+  }
+  if (confirmar && (!datos.dias || hoy < fin || confirmar.fechaPago !== hoy || confirmar.tasa !== 1000 || confirmar.tarifa !== actual.tarifa_diaria_eur)) {
+    throw new Error('Revisa la tarifa, los días y la tasa antes de confirmar el pago.');
+  }
+  const editarDescuento = !confirmar && (datos.descuento !== undefined || datos.descuentos !== undefined);
+  const descuento = editarDescuento ? datos.descuento : descuentoGuardado(pagos[indice]);
+  const descuentosJson = editarDescuento ? (datos.descuentos ? JSON.stringify(datos.descuentos) : null) : pagos[indice]?.descuentos_json ?? null;
+  const descuentos = descuentosGuardados(pagos[indice]);
+  const total = confirmar ? pagoConDescuentos(confirmar.tarifa, datos.dias, confirmar.tasa, actual.referencia_semanal_eur, descuentos, 900) : null;
+  if ((total?.euros ?? 0) < 0 || (total?.bolivares ?? 0) < 0) throw new Error('El descuento supera el pago de esta semana.');
+  if ((confirmar?.totalEuros !== undefined && confirmar.totalEuros !== total?.euros)
+    || (confirmar?.totalBs !== undefined && confirmar.totalBs !== total?.bolivares)
+    || (confirmar && (descuentos.bs || descuentos.divisa) && confirmar.totalBs === undefined)) {
+    throw new Error('El importe cambió. Actualiza la nómina y vuelve a verificarlo.');
+  }
+  const pago: PagoSemanal = {
+    empleado_id: actual.id, semana_inicio: datos.inicio, local_id: actual.local_id, dias: datos.dias,
+    tarifa_diaria_eur: confirmar?.tarifa ?? null, total_eur: total?.euros ?? null, total_bs: total?.bolivares ?? null,
+    tasa_eur: confirmar?.tasa ?? null, fecha_valor: confirmar ? fechaEuroSemana(datos.inicio) : null, fecha_pago: confirmar ? hoy : null,
+    pagado_en: confirmar ? new Date().toISOString() : null, referencia: confirmar?.referencia?.trim() || null, comprobante_path: path,
+    descuento_moneda: descuento?.moneda ?? null, descuento_monto: descuento?.monto ?? null,
+    descuentos_json: descuentosJson, tasa_usd_descuento: confirmar && descuentos.divisa?.moneda === 'USD' ? 900 : null,
+  };
+  if (indice < 0) pagos.push(pago);
+  else pagos[indice] = pago;
+  guardarDBEstricto(db);
+  return pago;
+}
 
 export async function listarEmpleados(): Promise<Empleado[]> {
   await exigirAccesoNomina();
@@ -4652,7 +5359,7 @@ export async function guardarPagoIndependiente(datos: DatosPagoIndependiente): P
 async function accesoCuadre(localId?: string): Promise<SesionUsuario> {
   const sesion = await obtenerSesionActual();
   if (!sesion || !esGerencia(sesion.rol)) throw new Error('Tu rol no tiene acceso al cuadre de caja.');
-  if (localId && !veTodosLosLocales(sesion.rol) && sesion.local_id !== localId) throw new Error('Solo puedes hacer el cuadre de tu local.');
+  if (localId && !puedeEnLocal(sesion, localId)) throw new Error('No tienes acceso al cuadre de ese local.');
   return sesion;
 }
 
@@ -4682,10 +5389,19 @@ export async function calcularEsperadoCuadre(localId: string, fecha: string): Pr
   return esperadoDelDia([...ventas, ...reparaciones], devoluciones.filter((d) => enElDia(d.fecha)));
 }
 
+export async function listarVentasDelCuadre(localId: string, fecha: string): Promise<VentaDelCuadre[]> {
+  await accesoCuadre(localId);
+  if (modoServidor) return cuadresDb.listarVentasDelCuadre(localId, fecha);
+  const { desde, hasta } = rangoDelDia(fecha);
+  return (await listarVentas({ localId, desde, hasta, limite: 5000 }))
+    .filter((venta) => venta.folio > 0)
+    .map(ventaDelCuadre);
+}
+
 /** Los cuadres de un día de los locales que el usuario puede ver (todos para administrador y gerente, el suyo para el encargado). */
 export async function listarCuadresDelDia(fecha: string): Promise<CuadreCaja[]> {
   const sesion = await accesoCuadre();
-  if (!modoServidor) return (leerDB().cuadres ?? []).filter((c) => c.fecha === fecha && (veTodosLosLocales(sesion.rol) || c.local_id === sesion.local_id));
+  if (!modoServidor) return (leerDB().cuadres ?? []).filter(c => c.fecha === fecha && puedeEnLocal(sesion, c.local_id));
   return cuadresDb.listarCuadresDelDia(fecha);
 }
 
@@ -4730,9 +5446,7 @@ export async function guardarCuadre(datos: DatosGuardarCuadre): Promise<CuadreCa
   const quitadas = new Set(datos.fotosQuitadas);
   const conservadas: FotoCuadre[] = (existente?.fotos ?? []).filter((f) => !quitadas.has(f.path));
   if (datos.cerrar) {
-    // Se valida con el total de fotos (las nuevas aún sin ruta) ANTES de subir nada
-    const futuras: FotoCuadre[] = [...conservadas, ...datos.fotosNuevas.map((n) => ({ tipo: n.tipo, path: 'nueva' }))];
-    const problema = problemaParaCerrar(esperado, contado, futuras);
+    const problema = problemaParaCerrar(esperado, contado);
     if (problema) throw new Error(problema);
   }
 
@@ -4975,4 +5689,83 @@ export async function eliminarProveedor(id: string): Promise<void> {
   db.proveedores = (db.proveedores ?? []).filter((x) => x.id !== id);
   for (const i of db.inversiones ?? []) if (i.proveedor_id === id) i.proveedor_id = null;
   guardarDB(db);
+}
+
+async function localesDeudasDemo(): Promise<Set<string>> {
+  const sesion = await obtenerSesionActual();
+  if (!sesion || !esGerencia(sesion.rol)) throw new Error('Tu rol no tiene acceso a las deudas de proveedores.');
+  const locales = (await listarLocales()).filter((l) => sesion.rol === 'administrador' || (puedeEnLocal(sesion, l.id) && localVigente(l)));
+  return new Set(locales.map((l) => l.id));
+}
+
+export async function listarDeudasProveedores(): Promise<DeudaProveedor[]> {
+  if (modoServidor) return deudasProveedoresDb.listar();
+  const locales = await localesDeudasDemo();
+  return (leerDB().deudasProveedores ?? []).filter((d) => locales.has(d.local_id)).sort((a, b) => b.fecha.localeCompare(a.fecha));
+}
+
+export async function listarAlertasDeudasProveedores(): Promise<AlertasDeudasProveedores> {
+  if (modoServidor) return deudasProveedoresDb.alertas();
+  const limite = fechaLimiteDeudas();
+  const abiertas = (await listarDeudasProveedores()).filter((d) => d.saldo_centavos > 0 && d.fecha <= limite)
+    .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id.localeCompare(b.id));
+  const deudas = abiertas.slice(0, MAX_ALERTAS_PROVEEDORES).map(({ id, local_id, nombre, fecha, saldo_centavos }) => ({ id, local_id, nombre, fecha, saldo_centavos }));
+  return { deudas, hayMas: abiertas.length > MAX_ALERTAS_PROVEEDORES };
+}
+
+function montoDeudaDemo(datos: { monto: number; fecha: string }): number {
+  const centavos = montoProveedorEnCentavos(datos.monto);
+  if (centavos === null) throw new Error('Escribe un monto positivo en dólares, con hasta dos decimales y máximo de $1.000.000.');
+  if (!fechaDeudaValida(datos.fecha)) throw new Error('Elige una fecha válida que no sea futura.');
+  return centavos;
+}
+
+export async function registrarDeudaProveedor(datos: NuevaDeudaProveedor): Promise<DeudaProveedor> {
+  if (modoServidor) {
+    const registrada = await deudasProveedoresDb.registrar(datos);
+    window.dispatchEvent(new Event('easystem:proveedores-cambiaron'));
+    return registrada;
+  }
+  const locales = await localesDeudasDemo();
+  if (!locales.has(datos.localId)) throw new Error('No tienes acceso a ese local.');
+  const monto = montoDeudaDemo(datos);
+  const nombre = datos.nombre.trim();
+  if (!nombre || nombre.length > 120) throw new Error('Escribe el nombre del proveedor (hasta 120 caracteres).');
+  const db = leerDB();
+  const lista = db.deudasProveedores ?? (db.deudasProveedores = []);
+  const id = datos.operacionId ?? generarId();
+  const anterior = lista.find((d) => d.id === id);
+  if (anterior) {
+    if (anterior.local_id === datos.localId && anterior.nombre === nombre && anterior.fecha === datos.fecha && anterior.monto_centavos === monto) return anterior;
+    throw new Error('Ya se registró otra deuda con esta confirmación.');
+  }
+  const deuda = { id, local_id: datos.localId, nombre, fecha: datos.fecha, monto_centavos: monto, saldo_centavos: monto, abonos: [] };
+  lista.unshift(deuda);
+  guardarDBEstricto(db, 'No se pudo guardar la deuda en este navegador.');
+  window.dispatchEvent(new Event('easystem:proveedores-cambiaron'));
+  return deuda;
+}
+
+export async function abonarDeudaProveedor(id: string, datos: NuevoAbonoProveedor): Promise<DeudaProveedor> {
+  if (modoServidor) {
+    const actualizada = await deudasProveedoresDb.abonar(id, datos);
+    window.dispatchEvent(new Event('easystem:proveedores-cambiaron'));
+    return actualizada;
+  }
+  const locales = await localesDeudasDemo();
+  const db = leerDB();
+  const deuda = db.deudasProveedores?.find((d) => d.id === id && locales.has(d.local_id));
+  if (!deuda) throw new Error('La deuda no existe en los locales a los que tienes acceso.');
+  const monto = montoDeudaDemo(datos);
+  if (datos.fecha < deuda.fecha) throw new Error('La fecha del abono debe ser igual o posterior a la fecha de la deuda.');
+  const anterior = deuda.abonos.find((a) => a.id === datos.operacionId);
+  if (anterior?.monto_centavos === monto && anterior.fecha === datos.fecha) return deuda;
+  if (db.deudasProveedores?.some((d) => d.abonos.some((a) => a.id === datos.operacionId))) throw new Error('Ya se registró otro abono con esta confirmación.');
+  if (monto > deuda.saldo_centavos) throw new Error('El abono supera el saldo pendiente.');
+  deuda.abonos.unshift({ id: datos.operacionId, fecha: datos.fecha, monto_centavos: monto });
+  deuda.abonos.sort((a, b) => b.fecha.localeCompare(a.fecha));
+  deuda.saldo_centavos -= monto;
+  guardarDBEstricto(db, 'No se pudo guardar el abono en este navegador.');
+  window.dispatchEvent(new Event('easystem:proveedores-cambiaron'));
+  return deuda;
 }

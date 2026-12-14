@@ -7,6 +7,7 @@ let respuesta: VersionCambio[];
 let visible: boolean;
 let consultas: number;
 let emitidas: string[];
+let localesEmitidos: (readonly (string | null)[])[];
 let falla: boolean;
 
 function nuevo(opciones: { inactividadMs?: number } = {}) {
@@ -16,7 +17,10 @@ function nuevo(opciones: { inactividadMs?: number } = {}) {
       if (falla) throw new Error('Failed to fetch');
       return respuesta;
     },
-    emitir: (tabla) => emitidas.push(tabla),
+    emitir: (tabla, locales) => {
+      emitidas.push(tabla);
+      localesEmitidos.push(locales);
+    },
     visible: () => visible,
     ...opciones,
   });
@@ -28,9 +32,41 @@ beforeEach(() => {
   visible = true;
   consultas = 0;
   emitidas = [];
+  localesEmitidos = [];
   falla = false;
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+it('una caja recarga por su local y por cambios globales', async () => {
+  const ventana = Object.assign(new EventTarget(), { setTimeout, clearTimeout });
+  vi.stubGlobal('window', ventana);
+  vi.stubGlobal('document', new EventTarget());
+  const { alCambiarDatos, EVENTO_DATOS } = await import('../../src/lib/realtime');
+  const recargar = vi.fn();
+  const dejarDeEscuchar = alCambiarDatos(['inventario_local', 'productos'], recargar, 600, 'L1');
+  const emitir = (tabla: string, locales?: (string | null)[]) =>
+    ventana.dispatchEvent(new CustomEvent(EVENTO_DATOS, { detail: { tabla, locales } }));
+
+  emitir('inventario_local', ['L2']);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(recargar).not.toHaveBeenCalled();
+
+  emitir('inventario_local', ['L1']);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(recargar).toHaveBeenCalledTimes(1);
+
+  emitir('productos', [null]);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(recargar).toHaveBeenCalledTimes(2);
+
+  emitir('*');
+  await vi.advanceTimersByTimeAsync(600);
+  expect(recargar).toHaveBeenCalledTimes(3);
+  dejarDeEscuchar();
+});
 
 describe('sondeo de cambios', () => {
   it('la primera consulta fija la línea base y NO emite nada', async () => {
@@ -59,6 +95,7 @@ describe('sondeo de cambios', () => {
     respuesta = [v('ventas', 2, 'L1'), v('ventas', 1, 'L2'), v('productos', 1)];
     await vi.advanceTimersByTimeAsync(5000);
     expect(emitidas).toEqual(['ventas']); // 'ventas@L1' subió y 'ventas@L2' apareció: una sola emisión de la tabla
+    expect(localesEmitidos).toEqual([['L1', 'L2']]);
     await vi.advanceTimersByTimeAsync(5000);
     expect(emitidas).toEqual(['ventas']); // sin cambios nuevos no vuelve a emitir
     s.detener();

@@ -6,9 +6,7 @@
 // `{ detail: { codigo } }` para que la página lo consuma como quiera
 // (autocompletar un buscador, agregar al carrito del POS, etc.).
 //
-// La librería html5-qrcode se carga de forma perezosa (import dinámico) solo
-// cuando el usuario abre el modal, para no afectar el peso inicial de las
-// páginas que la incluyen.
+// El lector se prepara en segundo plano. La cámara solo se abre a petición del usuario.
 ---
 
 <dialog
@@ -16,37 +14,19 @@
   class="m-0 h-full max-h-none w-full max-w-none bg-transparent p-4 backdrop:bg-black/60 open:flex open:items-center open:justify-center"
   aria-labelledby="ce-titulo"
 >
-  <div class="w-full max-w-sm rounded-xl bg-white shadow-xl dark:bg-slate-900">
+  <div class="max-h-[calc(100dvh-2rem)] w-full max-w-sm overflow-y-auto rounded-xl bg-white shadow-xl dark:bg-slate-900">
     <div class="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-800">
       <h2 id="ce-titulo" class="text-sm font-semibold text-slate-900 dark:text-white">Escanear código QR o de barras</h2>
-      <div class="flex items-center gap-1">
-        <button
-          id="ce-sonido"
-          type="button"
-          aria-label="Activar o silenciar el sonido de confirmación"
-          class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-300"
-        >
-          <svg id="ce-icono-sonido-on" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-5 w-5">
-            <path d="M11 5 6 9H3v6h3l5 4V5Z" stroke-linecap="round" stroke-linejoin="round" />
-            <path d="M15.5 8.5a5 5 0 0 1 0 7" stroke-linecap="round" />
-            <path d="M18.5 6a9 9 0 0 1 0 12" stroke-linecap="round" />
-          </svg>
-          <svg id="ce-icono-sonido-off" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="hidden h-5 w-5">
-            <path d="M11 5 6 9H3v6h3l5 4V5Z" stroke-linecap="round" stroke-linejoin="round" />
-            <path d="m17 9 4 6M21 9l-4 6" stroke-linecap="round" />
-          </svg>
-        </button>
-        <button
-          id="ce-cerrar"
-          type="button"
-          aria-label="Cerrar"
-          class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-300"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-5 w-5">
-            <path d="M18 6 6 18M6 6l12 12" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </button>
-      </div>
+      <button
+        id="ce-cerrar"
+        type="button"
+        aria-label="Cerrar"
+        class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-300"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-5 w-5">
+          <path d="M18 6 6 18M6 6l12 12" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
     </div>
 
     <div class="space-y-3 p-4">
@@ -56,14 +36,22 @@
       ></select>
 
       <div class="relative aspect-square w-full overflow-hidden rounded-lg bg-slate-950">
-        <div id="ce-lector" class="h-full w-full"></div>
-        <div id="ce-cargando" class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm text-slate-300">
-          <span class="h-6 w-6 animate-spin rounded-full border-2 border-slate-500 border-t-white"></span>
-          Iniciando cámara…
+        <div id="ce-lector" class="grid h-full w-full place-items-center"></div>
+        <div id="ce-cargando" role="status" class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-100 text-sm font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+          <span id="ce-espera" aria-hidden="true" class="h-6 w-6 animate-spin rounded-full border-2 border-slate-300 border-t-brand-600 motion-reduce:animate-none dark:border-slate-600 dark:border-t-sky-300"></span>
+          <span id="ce-progreso">Iniciando cámara…</span>
         </div>
         <div id="ce-marco" class="pointer-events-none absolute inset-8 hidden rounded-lg border-2 border-emerald-400/80"></div>
       </div>
 
+      <div id="ce-zoom-controles" class="hidden space-y-1">
+        <div class="flex items-center justify-between gap-2 text-sm font-medium text-slate-700 dark:text-slate-200">
+          <label for="ce-zoom">Zoom</label>
+          <output id="ce-zoom-nivel" for="ce-zoom" class="tabular-nums"></output>
+        </div>
+        <input id="ce-zoom" type="range" class="block min-h-8 w-full accent-brand-600 disabled:opacity-50" />
+        <p id="ce-zoom-aviso" role="status" class="hidden text-xs text-slate-600 dark:text-slate-300"></p>
+      </div>
       <p id="ce-estado" class="min-h-[2.5rem] text-center text-sm text-slate-600 dark:text-slate-400">
         Solicitando acceso a la cámara...
       </p>
@@ -71,11 +59,18 @@
   </div>
 </dialog>
 
+<style>
+  #ce-lector > :global(video) {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+  }
+</style>
+
 <script>
   import type { Html5Qrcode as Html5QrcodeType } from 'html5-qrcode';
 
   const EVENTO_CODIGO = 'easystem:codigo-escaneado';
-  const LS_SONIDO = 'easystem:escaner:sonido';
   const ID_LECTOR = 'ce-lector';
 
   const modal = document.getElementById('ce-modal') as HTMLDialogElement;
@@ -83,69 +78,41 @@
   const estado = document.getElementById('ce-estado') as HTMLParagraphElement;
   const marco = document.getElementById('ce-marco') as HTMLDivElement;
   const cargando = document.getElementById('ce-cargando') as HTMLDivElement;
+  const espera = document.getElementById('ce-espera')!;
+  const progreso = document.getElementById('ce-progreso')!;
   const botonCerrar = document.getElementById('ce-cerrar') as HTMLButtonElement;
-  const botonSonido = document.getElementById('ce-sonido') as HTMLButtonElement;
-  const iconoSonidoOn = document.getElementById('ce-icono-sonido-on') as HTMLElement;
-  const iconoSonidoOff = document.getElementById('ce-icono-sonido-off') as HTMLElement;
+  const controlesZoom = document.getElementById('ce-zoom-controles')!;
+  const zoom = document.getElementById('ce-zoom') as HTMLInputElement;
+  const nivelZoom = document.getElementById('ce-zoom-nivel')!;
+  const avisoZoom = document.getElementById('ce-zoom-aviso')!;
+  type RangoZoom = { min: number; max: number; step?: number };
+  type RestriccionesCamara = MediaTrackConstraints & { zoom?: boolean | ConstrainDouble };
+  let restriccionesCamara: RestriccionesCamara | null = null;
+  const formatoZoom = new Intl.NumberFormat('es-VE', { maximumFractionDigits: 2 });
 
-  // Se baja en segundo plano al cargar la página (no al pulsar el botón): abrir el escáner no espera la descarga.
-  const precargarLibreria = () => void import('html5-qrcode').catch(() => undefined);
-  if ('requestIdleCallback' in window) window.requestIdleCallback(precargarLibreria, { timeout: 4000 });
-  else setTimeout(precargarLibreria, 2000);
+  let libreria: Promise<typeof import('html5-qrcode')> | undefined;
+  function cargarLibreria() {
+    libreria ??= import('html5-qrcode').catch((error: unknown) => {
+      libreria = undefined;
+      throw error;
+    });
+    return libreria;
+  }
+  const precargarLibreria = () => void cargarLibreria().catch(() => undefined);
+  if ('requestIdleCallback' in window) window.requestIdleCallback(precargarLibreria, { timeout: 1500 });
+  else setTimeout(precargarLibreria, 750);
 
   let lector: Html5QrcodeType | null = null;
   let escaneando = false;
+  let destinoLote: string | undefined;
+  let ultimaLecturaLote = '';
   let detenerAlAbrir = 0; // token para ignorar detecciones tardías de una sesión de escaneo ya cerrada
-  let sonidoActivo = leerPreferenciaSonido();
+  let cierrePorLectura: ReturnType<typeof setTimeout> | undefined;
 
-  function leerPreferenciaSonido(): boolean {
-    try {
-      return localStorage.getItem(LS_SONIDO) !== 'off';
-    } catch {
-      return true;
-    }
-  }
-
-  function guardarPreferenciaSonido(activo: boolean) {
-    try {
-      localStorage.setItem(LS_SONIDO, activo ? 'on' : 'off');
-    } catch {
-      // Sin acceso a localStorage (modo privado, etc.): la preferencia sólo dura la sesión.
-    }
-  }
-
-  function actualizarIconoSonido() {
-    iconoSonidoOn.classList.toggle('hidden', !sonidoActivo);
-    iconoSonidoOff.classList.toggle('hidden', sonidoActivo);
-  }
-  actualizarIconoSonido();
-
-  botonSonido.addEventListener('click', () => {
-    sonidoActivo = !sonidoActivo;
-    guardarPreferenciaSonido(sonidoActivo);
-    actualizarIconoSonido();
-  });
-
-  /** Pitido corto generado con Web Audio (sin archivos de audio externos). */
-  function reproducirPitido() {
-    if (!sonidoActivo) return;
-    try {
-      const AudioContextCtor = window.AudioContext ?? (window as any).webkitAudioContext;
-      const contexto = new AudioContextCtor();
-      const oscilador = contexto.createOscillator();
-      const ganancia = contexto.createGain();
-      oscilador.type = 'sine';
-      oscilador.frequency.value = 1046.5; // Do6: pitido de "beep" clásico de lector de código de barras
-      ganancia.gain.setValueAtTime(0.2, contexto.currentTime);
-      ganancia.gain.exponentialRampToValueAtTime(0.001, contexto.currentTime + 0.15);
-      oscilador.connect(ganancia);
-      ganancia.connect(contexto.destination);
-      oscilador.start();
-      oscilador.stop(contexto.currentTime + 0.15);
-      oscilador.onended = () => contexto.close();
-    } catch {
-      // Web Audio no disponible: el escaneo sigue funcionando sin sonido.
-    }
+  function mostrarPreparacion(mensaje: string, iniciando = true) {
+    progreso.textContent = mensaje;
+    espera.classList.toggle('hidden', !iniciando);
+    cargando.classList.remove('hidden');
   }
 
   function mostrarEstado(mensaje: string, variante: 'info' | 'error' | 'ok' = 'info') {
@@ -171,8 +138,66 @@
     return 'No se pudo iniciar la cámara. Intenta de nuevo.';
   }
 
+  function mostrarNivelZoom() {
+    nivelZoom.textContent = formatoZoom.format(zoom.valueAsNumber) + '×';
+  }
+
+  function zoomDeCamara(lectorActivo: Html5QrcodeType): number | undefined {
+    return (lectorActivo.getRunningTrackSettings() as MediaTrackSettings & { zoom?: number }).zoom;
+  }
+
+  function configurarZoom(lectorActivo: Html5QrcodeType) {
+    try {
+      const { zoom: rango } = lectorActivo.getRunningTrackCapabilities() as MediaTrackCapabilities & { zoom?: RangoZoom };
+      if (!rango || !Number.isFinite(rango.min) || !Number.isFinite(rango.max) || rango.max <= rango.min) return;
+      zoom.min = String(rango.min);
+      zoom.max = String(rango.max);
+      zoom.step = rango.step && rango.step > 0 ? String(rango.step) : 'any';
+      zoom.value = String(zoomDeCamara(lectorActivo) ?? Math.max(rango.min, Math.min(1, rango.max)));
+      zoom.disabled = false;
+      mostrarNivelZoom();
+      controlesZoom.classList.remove('hidden');
+    } catch {
+      // Algunas cámaras no exponen capacidades. El escaneo sigue disponible.
+    }
+  }
+
+  zoom.addEventListener('input', mostrarNivelZoom);
+  zoom.addEventListener('change', async () => {
+    const lectorActivo = lector;
+    if (!lectorActivo || !escaneando || !restriccionesCamara || zoom.disabled) return;
+    const token = detenerAlAbrir;
+    const nivel = zoom.valueAsNumber;
+    zoom.disabled = true;
+    avisoZoom.classList.add('hidden');
+    try {
+      const restricciones: RestriccionesCamara = { ...restriccionesCamara, zoom: { exact: nivel } };
+      await lectorActivo.applyVideoConstraints(restricciones);
+    } catch {
+      if (token !== detenerAlAbrir) return;
+      avisoZoom.textContent = 'La cámara no pudo aplicar ese nivel de zoom.';
+      avisoZoom.classList.remove('hidden');
+    } finally {
+      if (token === detenerAlAbrir) {
+        try {
+          const aplicado = zoomDeCamara(lectorActivo);
+          if (aplicado !== undefined) zoom.value = String(aplicado);
+        } catch {
+          // La cámara pudo haberse pausado al cambiar de aplicación.
+        } finally {
+          mostrarNivelZoom();
+          zoom.disabled = false;
+        }
+      }
+    }
+  });
+
   async function detenerEscaneo() {
     detenerAlAbrir += 1;
+    clearTimeout(cierrePorLectura);
+    controlesZoom.classList.add('hidden');
+    avisoZoom.classList.add('hidden');
+    restriccionesCamara = null;
     marco.classList.add('hidden');
     if (lector && escaneando) {
       try {
@@ -202,14 +227,26 @@
    * (gran angular, ultra gran angular, teleobjetivo): elegir por nombre podía caer en la ultra gran angular, que no enfoca de cerca
    * y no lee códigos; con facingMode el sistema entrega la principal.
    */
-  async function iniciarCamara(camaraId: string | null) {
-    const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import('html5-qrcode');
-
+  async function iniciarCamara(camaraId: string | null, pedirZoom = true) {
     // Cierra la sesión anterior (si la hay). Eso invalida el token, así que el de ESTA sesión se toma DESPUÉS:
     // tomarlo antes hacía que la comparación siguiente fallara siempre y la cámara nunca arrancara (pantalla negra).
     await detenerEscaneo();
     if (!modal.open) return; // el modal se cerró mientras cargábamos
     const tokenSesion = detenerAlAbrir;
+    mostrarPreparacion('Iniciando cámara…');
+
+    let modulo: typeof import('html5-qrcode');
+    try {
+      modulo = await cargarLibreria();
+    } catch {
+      if (tokenSesion === detenerAlAbrir && modal.open) {
+        mostrarPreparacion('Escáner no disponible', false);
+        mostrarEstado('No se pudo cargar el escáner. Cierra la ventana e intenta de nuevo.', 'error');
+      }
+      return;
+    }
+    if (tokenSesion !== detenerAlAbrir || !modal.open) return;
+    const { Html5Qrcode, Html5QrcodeSupportedFormats } = modulo;
 
     // Solo los formatos que usa la tienda (QR y barras de producto): decodifica más rápido y con menos falsos positivos.
     // Con useBarCodeDetectorIfSupported se usa el lector NATIVO del teléfono (Chrome/Android) cuando existe: mucho más fiable con barras.
@@ -225,34 +262,46 @@
         Html5QrcodeSupportedFormats.CODE_128,
       ],
     });
-    mostrarEstado('Apunta la cámara al código QR o de barras...');
-    cargando.classList.remove('hidden');
 
     const esteLector = lector;
+    const soportadas = navigator.mediaDevices.getSupportedConstraints?.() as (MediaTrackSupportedConstraints & { zoom?: boolean }) | undefined;
+    const videoConstraints: RestriccionesCamara = {
+      ...(camaraId ? { deviceId: { exact: camaraId } } : { facingMode: { ideal: 'environment' } }),
+      width: { ideal: 1920 },
+      height: { ideal: 1080 },
+      advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet],
+      ...(pedirZoom && soportadas?.zoom ? { zoom: true } : {}),
+    };
     try {
       await esteLector.start(
         camaraId ?? { facingMode: 'environment' },
         {
           fps: 15,
           // Sin recuadro de lectura: se analiza toda la imagen (sirve igual para un QR cuadrado que para barras anchas)
-          aspectRatio: 1,
+          // El marco se ajusta con CSS. Fijar aspectRatio aquí aplica restricciones al hardware tras abrirlo.
           // Resolución alta: las barras de un EAN-13 pequeño son finas y con 640×480 (lo que se pide por defecto) no se distinguen.
           // El enfoque continuo lo respeta Chrome/Android; Safari lo ignora y enfoca solo.
-          videoConstraints: {
-            ...(camaraId ? { deviceId: { exact: camaraId } } : { facingMode: { ideal: 'environment' } }),
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
-            advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet],
-          },
+          videoConstraints,
         },
         (textoDecodificado) => {
           if (tokenSesion !== detenerAlAbrir) return; // sesión de escaneo ya cerrada; ignorar detección tardía
+          if (destinoLote) {
+            if (textoDecodificado === ultimaLecturaLote) return;
+            ultimaLecturaLote = textoDecodificado;
+            window.dispatchEvent(new CustomEvent('easystem:lote-escaneado', {
+              detail: {
+                codigo: textoDecodificado,
+                destino: destinoLote,
+                responder: (texto: string, error: boolean) => mostrarEstado(texto, error ? 'error' : 'ok'),
+              },
+            }));
+            return;
+          }
           detenerAlAbrir += 1; // evita procesar el mismo código varias veces mientras se cierra
-          reproducirPitido();
           marco.classList.remove('hidden');
           mostrarEstado(`Código detectado: ${textoDecodificado}`, 'ok');
           window.dispatchEvent(new CustomEvent(EVENTO_CODIGO, { detail: { codigo: textoDecodificado } }));
-          setTimeout(cerrarModal, 500);
+          cierrePorLectura = setTimeout(cerrarModal, 500);
         },
         () => {
           // Callback de "no se detectó nada en este frame": es normal, se ignora.
@@ -269,11 +318,19 @@
         return;
       }
       escaneando = true;
+      restriccionesCamara = videoConstraints;
+      configurarZoom(esteLector);
       cargando.classList.add('hidden');
       marco.classList.remove('hidden');
+      mostrarEstado('Apunta la cámara al código QR o de barras.');
       void llenarSelectorCamaras(esteLector);
     } catch (err) {
-      cargando.classList.add('hidden');
+      if (tokenSesion !== detenerAlAbrir || !modal.open) return;
+      if (videoConstraints.zoom === true && /NotAllowed|SecurityError|Overconstrained|permission/i.test(String(err))) {
+        await iniciarCamara(camaraId, false);
+        return;
+      }
+      mostrarPreparacion('Cámara no disponible', false);
       mostrarEstado(mensajeDeError(err), 'error');
     }
   }
@@ -296,16 +353,19 @@
     }
   }
 
-  async function abrirModal() {
+  async function abrirModal(lote?: string) {
+    destinoLote = lote;
+    ultimaLecturaLote = '';
+    document.getElementById('ce-titulo')!.textContent = lote ? 'Escanear piezas en lote' : 'Escanear código QR o de barras';
     if (!modal.open) modal.showModal();
     marco.classList.add('hidden');
-    cargando.classList.remove('hidden');
-    mostrarEstado('Solicitando acceso a la cámara...');
+    mostrarPreparacion('Iniciando cámara…');
+    mostrarEstado('Si el navegador solicita permiso, permite el acceso a la cámara.');
     selectorCamaras.classList.add('hidden');
     selectorCamaras.innerHTML = '';
 
     if (!navigator.mediaDevices?.getUserMedia) {
-      cargando.classList.add('hidden');
+      mostrarPreparacion('Cámara no disponible', false);
       mostrarEstado('Este navegador no soporta acceso a la cámara (o el sitio no está en HTTPS).', 'error');
       return;
     }
@@ -316,9 +376,14 @@
   }
 
   document.addEventListener('click', (e) => {
-    const disparador = (e.target as HTMLElement).closest('[data-abrir-escaner]');
-    if (disparador) abrirModal();
+    const disparador = (e.target as HTMLElement).closest<HTMLElement>('[data-abrir-escaner]');
+    if (disparador) void abrirModal(disparador.dataset.escanerLote);
   });
+  for (const evento of ['pointerover', 'pointerdown', 'focusin'] as const) {
+    document.addEventListener(evento, (e) => {
+      if (e.target instanceof Element && e.target.closest('[data-abrir-escaner]')) precargarLibreria();
+    });
+  }
 
   selectorCamaras.addEventListener('change', () => {
     if (selectorCamaras.value) void iniciarCamara(selectorCamaras.value);

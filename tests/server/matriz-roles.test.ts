@@ -56,6 +56,7 @@ function casos(): Caso[] {
     // Catálogo y locales
     { archivo: 'locales/index.ts', metodo: 'GET', url: '/api/locales', permitidos: TODOS },
     { archivo: 'locales/index.ts', metodo: 'POST', url: '/api/locales', cuerpo: { nombre: 'Barquicenter Accesorios', tipo: 'accesorios', sede: 'Barquicenter' }, permitidos: ['administrador'] },
+    { archivo: 'locales/[localId]/apariencia.ts', metodo: 'PATCH', url: `/api/locales/${accesorios}/apariencia`, params: { localId: accesorios }, cuerpo: { color: 'rojo' }, permitidos: GLOBAL },
     { archivo: 'locales/[localId]/index.ts', metodo: 'PATCH', url: `/api/locales/${accesorios}`, params: { localId: accesorios }, cuerpo: { nombre: 'Local Accesorios', tipo: 'accesorios', sede: 'Cosmos' }, permitidos: ['administrador'] },
     { archivo: 'locales/[localId]/inventario/alta.ts', metodo: 'POST', url: `/api/locales/${accesorios}/inventario/alta`, params: { localId: accesorios }, cuerpo: { productoIds: [p] }, permitidos: GERENCIA },
     { archivo: 'locales/[localId]/inventario/minimos.ts', metodo: 'POST', url: `/api/locales/${accesorios}/inventario/minimos`, params: { localId: accesorios }, cuerpo: { filas: [{ producto_id: p, stock_minimo: 2 }] }, permitidos: GERENCIA },
@@ -69,6 +70,7 @@ function casos(): Caso[] {
     { archivo: 'productos/[id]/index.ts', metodo: 'DELETE', url: '/api/productos/no-existe', params: { id: 'no-existe' }, permitidos: GLOBAL },
     { archivo: 'productos/[id]/compatibilidades.ts', metodo: 'PUT', url: `/api/productos/${p}/compatibilidades`, params: { id: p }, cuerpo: { modeloIds: [] }, permitidos: GERENCIA },
     { archivo: 'productos/eliminar-lote.ts', metodo: 'POST', url: '/api/productos/eliminar-lote', cuerpo: { ids: [] }, permitidos: GLOBAL },
+    { archivo: 'productos/quitar-del-local.ts', metodo: 'POST', url: '/api/productos/quitar-del-local', cuerpo: { localId: accesorios, ids: [] }, permitidos: GLOBAL },
     { archivo: 'productos/precios-lote.ts', metodo: 'POST', url: '/api/productos/precios-lote', cuerpo: { ids: [], moneda: 'BS', precio: 1100 }, permitidos: GERENCIA },
     { archivo: 'productos/[id]/cantidad.ts', metodo: 'POST', url: `/api/productos/${p}/cantidad`, params: { id: p }, cuerpo: { localId: accesorios, cantidad: 1 }, permitidos: GERENCIA },
     { archivo: 'productos/lote.ts', metodo: 'POST', url: '/api/productos/lote', cuerpo: { filas: [] }, permitidos: GLOBAL },
@@ -83,6 +85,7 @@ function casos(): Caso[] {
     { archivo: 'movimientos/index.ts', metodo: 'POST', url: '/api/movimientos', cuerpo: movimiento('ENTRADA'), permitidos: GERENCIA },
     { archivo: 'movimientos/lote.ts', metodo: 'POST', url: '/api/movimientos/lote', cuerpo: { movimientos: [movimiento('ENTRADA')] }, permitidos: GERENCIA },
     { archivo: 'unidades/index.ts', metodo: 'GET', url: '/api/unidades', permitidos: NEGOCIO },
+    { archivo: 'unidades/eliminar.ts', metodo: 'POST', url: '/api/unidades/eliminar', cuerpo: { codigo: 'NOEXISTE', productoId: 'no-existe', localId: accesorios }, permitidos: GLOBAL },
     { archivo: 'unidades/[codigo].ts', metodo: 'GET', url: '/api/unidades/2100000000012', params: { codigo: '2100000000012' }, permitidos: NEGOCIO },
     { archivo: 'unidades/impresas.ts', metodo: 'POST', url: '/api/unidades/impresas', cuerpo: { codigos: [] }, permitidos: GERENCIA },
     // Traslados entre locales y bajas de piezas
@@ -92,9 +95,12 @@ function casos(): Caso[] {
     { archivo: 'traslados/[id]/recibir.ts', metodo: 'POST', url: '/api/traslados/no-existe/recibir', params: { id: 'no-existe' }, cuerpo: { codigos: ['2100000000012'] }, permitidos: GERENCIA },
     { archivo: 'traslados/[id]/cerrar.ts', metodo: 'POST', url: '/api/traslados/no-existe/cerrar', params: { id: 'no-existe' }, permitidos: GERENCIA },
     { archivo: 'bajas/index.ts', metodo: 'POST', url: '/api/bajas', cuerpo: { localId: accesorios, codigos: ['2100000000012'], motivo: 'DANADA' }, permitidos: GERENCIA },
+    { archivo: 'bajas/historial.ts', metodo: 'POST', url: '/api/bajas/historial', cuerpo: { localId: 'no-existe', confirmacion: 'ELIMINAR' }, permitidos: ['administrador'] },
     { archivo: 'bajas/revertir.ts', metodo: 'POST', url: '/api/bajas/revertir', cuerpo: { codigos: ['2100000000012'] }, permitidos: GLOBAL },
     // Productos por cantidad: piezas defectuosas al vender (con cantidad 0 / en un producto con código los roles con permiso reciben 400 antes de tocar nada)
     { archivo: 'movimientos/con-merma.ts', metodo: 'POST', url: '/api/movimientos/con-merma', cuerpo: { productoId: p, localId: accesorios, cantidad: 1, danados: 1 }, permitidos: GERENCIA },
+    { archivo: 'correcciones/index.ts', metodo: 'GET', url: `/api/correcciones?localId=${accesorios}`, permitidos: GLOBAL },
+    { archivo: 'correcciones/index.ts', metodo: 'POST', url: '/api/correcciones', cuerpo: { accion: 'retirar', localId: accesorios, codigos: ['NOEXISTE'] }, permitidos: GLOBAL },
     { archivo: 'mermas/index.ts', metodo: 'GET', url: '/api/mermas', permitidos: GERENCIA },
     // Promotores y pendientes (lo que el vendedor y el técnico no ven; el POS busca al promotor por cédula)
     { archivo: 'promotores/index.ts', metodo: 'GET', url: '/api/promotores', permitidos: PENDIENTES },
@@ -127,6 +133,7 @@ function casos(): Caso[] {
     { archivo: 'proveedores/[id].ts', metodo: 'DELETE', url: '/api/proveedores/no-existe', params: { id: 'no-existe' }, permitidos: GLOBAL },
     { archivo: 'mermas/index.ts', metodo: 'POST', url: '/api/mermas', cuerpo: { productoId: p, localId: accesorios, cantidad: 1 }, permitidos: GERENCIA },
     // Ventas, devoluciones y órdenes
+    { archivo: 'ventas/[id]/precios.ts', metodo: 'PATCH', url: '/api/ventas/venta-no-existe/precios', params: { id: 'venta-no-existe' }, cuerpo: { revision: 0, precios: [5], montos: [5], vuelto: null, motivo: 'Corrección de prueba' }, permitidos: ['administrador'] },
     { archivo: 'ventas/index.ts', metodo: 'GET', url: '/api/ventas', permitidos: NEGOCIO },
     { archivo: 'ventas/index.ts', metodo: 'POST', url: '/api/ventas', cuerpo: venta, permitidos: NEGOCIO },
     // (con un precio inválido: los roles con permiso reciben 400 antes de tocar contraseñas; el resto, 403)
@@ -155,6 +162,7 @@ function casos(): Caso[] {
     { archivo: 'cuadres/[localId]/[fecha]/index.ts', metodo: 'GET', url: `/api/cuadres/${accesorios}/${dia}`, params: { localId: accesorios, fecha: dia }, permitidos: GERENCIA },
     { archivo: 'cuadres/[localId]/[fecha]/index.ts', metodo: 'PUT', url: `/api/cuadres/${accesorios}/${dia}`, params: { localId: accesorios, fecha: dia }, cuerpo: { contado: [], fotos: [], notas: null, cerrar: false }, permitidos: GERENCIA },
     { archivo: 'cuadres/[localId]/[fecha]/esperado.ts', metodo: 'GET', url: `/api/cuadres/${accesorios}/${dia}/esperado`, params: { localId: accesorios, fecha: dia }, permitidos: GERENCIA },
+    { archivo: 'cuadres/[localId]/[fecha]/ventas.ts', metodo: 'GET', url: `/api/cuadres/${accesorios}/${dia}/ventas`, params: { localId: accesorios, fecha: dia }, permitidos: GERENCIA },
     { archivo: 'cuadres/[localId]/[fecha]/reabrir.ts', metodo: 'POST', url: `/api/cuadres/${accesorios}/${dia}/reabrir`, params: { localId: accesorios, fecha: dia }, permitidos: GLOBAL },
     // Archivos
     { archivo: 'archivos/producto/[id].ts', metodo: 'PUT', url: `/api/archivos/producto/${p}`, params: { id: p }, cuerpo: FOTO, tipo: 'image/jpeg', permitidos: GERENCIA },
@@ -190,6 +198,9 @@ function casos(): Caso[] {
     { archivo: 'nomina/generar/index.ts', metodo: 'POST', url: '/api/nomina/generar', cuerpo: { periodo: { inicio: '2026-10-16', fin: '2026-10-31' } }, permitidos: NOMINA },
     { archivo: 'nomina/independientes/index.ts', metodo: 'POST', url: '/api/nomina/independientes', cuerpo: { empleadoId: ids.empleado, dia, lineas: [], bonos: 0, deducciones: 0, notas: null, pagar: false }, permitidos: NOMINA },
     { archivo: 'nomina/reventas/index.ts', metodo: 'POST', url: '/api/nomina/reventas', cuerpo: { nominaIds: [ids.nomina] }, permitidos: NOMINA },
+    { archivo: 'nomina/semanal/index.ts', metodo: 'GET', url: '/api/nomina/semanal?inicio=9999-12-19', permitidos: NOMINA },
+    { archivo: 'nomina/semanal/index.ts', metodo: 'POST', url: '/api/nomina/semanal', cuerpo: { empleadoId: ids.empleado, inicio: '2026-10-18', dias: 1 }, permitidos: NOMINA },
+    { archivo: 'nomina/semanal/tasa.ts', metodo: 'POST', url: '/api/nomina/semanal/tasa', cuerpo: { fechaValor: 'fecha-invalida', tasa: 1 }, permitidos: ['administrador', 'gerente'] },
     { archivo: 'nomina/catalogo-reventa/index.ts', metodo: 'GET', url: '/api/nomina/catalogo-reventa?q=forro', permitidos: NOMINA },
     { archivo: 'clientes/[cedula].ts', metodo: 'GET', url: '/api/clientes/V-12345678', params: { cedula: 'V-12345678' }, permitidos: NEGOCIO },
     // Cualquier usuario con sesión

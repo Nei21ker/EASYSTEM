@@ -1,8 +1,8 @@
 // Estado de la cuenta de quien pregunta (equivale a la función estado_cuenta() de Postgres).
 // A diferencia del resto de la API NO lanza cuando el usuario está bloqueado: responde el motivo para que la
 // pantalla pueda llevarlo a /subscription-suspended o al inicio de sesión con el mensaje correcto.
-import { localVigente } from '../../lib/constantes-locales';
-import { leerSesionYPerfil } from '../authz';
+import { localVigente, puedeOperarLocalRestringido } from '../../lib/constantes-locales';
+import { esSinLocal, leerSesionYPerfil } from '../authz';
 import type { Entorno } from '../entorno';
 import { cargarLocales } from '../repos/locales';
 
@@ -41,9 +41,9 @@ export async function estadoCuenta(env: Entorno, request: Request): Promise<Esta
     motivo = 'sesion_cerrada';
   } else if (perfil.rol === 'administrador') {
     motivo = 'ok'; // el administrador nunca queda bloqueado por una suscripción
-  } else if (perfil.rol === 'gerente' || perfil.rol === 'supervisor' || perfil.rol === 'contador') {
-    if (!locales.some(localVigente)) motivo = 'local_suspendido';
-  } else if (!local || !localVigente(local)) {
+  } else if (esSinLocal(perfil.rol, perfil.local_id)) {
+    if (!locales.some((l) => (perfil.rol === 'contador' || puedeOperarLocalRestringido(l.id, perfil.rol, userId)) && localVigente(l))) motivo = 'local_suspendido';
+  } else if (!local || !puedeOperarLocalRestringido(local.id, perfil.rol, userId) || !localVigente(local)) {
     motivo = 'local_suspendido';
   }
 

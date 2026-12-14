@@ -11,6 +11,7 @@ const esquemaLocal = z.object({
   sede: z.string().max(100).nullable().optional(),
   direccion: z.string().max(200).nullable().optional(),
   telefono: z.string().max(60).nullable().optional(),
+  cashea_habilitado: z.boolean().optional(),
 });
 
 /** Locales que el usuario puede ver (administrador, gerente y contador: todos; el resto, el suyo). */

@@ -6,16 +6,17 @@ import { registrarMovimientos, type EntradaMovimiento } from './movimientos';
 import { obtenerOrden } from './ordenes';
 import type { OrdenServicio, RepuestoDisponible, RepuestoOrden } from '../../types/database.types';
 import { otroLocalDeRepuestos, permiteOrigenRepuesto } from '../../utils/origenRepuestos';
+import { puedeOperarLocalRestringido } from '../../lib/constantes-locales';
 
 async function ordenEditable(env: Entorno, sesion: Sesion, id: string): Promise<OrdenServicio> {
-  exigirRol(sesion, ['administrador', 'gerente', 'supervisor', 'encargado', 'vendedor']);
+  exigirRol(sesion, ['administrador', 'gerente', 'supervisor', 'utility', 'encargado', 'vendedor']);
   const orden = await obtenerOrden(env, sesion, id);
   if (!orden) throw new ErrorApi(404, 'La orden no existe.', 'no_existe');
   if (orden.estado === 'entregado') throw new ErrorApi(409, 'La orden ya fue entregada.', 'orden_entregada');
   return orden;
 }
 
-async function disponibles(env: Entorno, localId: string): Promise<RepuestoDisponible[]> {
+async function disponibles(env: Entorno, sesion: Sesion, localId: string): Promise<RepuestoDisponible[]> {
   const filas = await env.DB.prepare(`
     SELECT p.id, p.nombre, p.codigo_barras, p.referencia, p.categoria, p.precio_venta, i.stock_actual,
            l.id AS origen_local_id, l.nombre AS origen_local_nombre
@@ -23,12 +24,13 @@ async function disponibles(env: Entorno, localId: string): Promise<RepuestoDispo
     WHERE i.local_id IN (?, ?) AND i.stock_actual > 0
     ORDER BY (i.local_id = ?) DESC, p.nombre
   `).bind(localId, otroLocalDeRepuestos(localId), localId).all<RepuestoDisponible>();
-  return filas.results.filter((p) => permiteOrigenRepuesto(localId, p.origen_local_id, p.categoria));
+  return filas.results.filter((p) => puedeOperarLocalRestringido(p.origen_local_id, sesion.rol, sesion.userId) &&
+    permiteOrigenRepuesto(localId, p.origen_local_id, p.categoria));
 }
 
 export async function listarRepuestosOrden(env: Entorno, sesion: Sesion, id: string) {
   const orden = await ordenEditable(env, sesion, id);
-  return disponibles(env, orden.local_id);
+  return disponibles(env, sesion, orden.local_id);
 }
 
 export type CambioRepuesto =
@@ -45,13 +47,14 @@ export async function cambiarRepuestoOrden(env: Entorno, sesion: Sesion, id: str
   if (cambio.accion === 'quitar') {
     if (!esGerencia(sesion.rol)) throw new ErrorApi(403, 'Tu rol no puede devolver repuestos al inventario.', 'sin_permiso');
     const origen = cambio.origen ?? orden.local_id;
+    if (!puedeOperarLocalRestringido(origen, sesion.rol, sesion.userId)) throw new ErrorApi(403, 'No tienes acceso a ese local.', 'sin_permiso');
     const repuesto = orden.repuestos.find((r) => r.producto_id === cambio.productoId && origenDe(r) === origen);
     if (!repuesto) throw new ErrorApi(404, 'Ese repuesto no está en la orden.', 'no_existe');
     repuestos = orden.repuestos.filter((r) => r !== repuesto);
     movimiento = { productoId: repuesto.producto_id, cantidad: repuesto.cantidad, localId: origen, tipo: 'ENTRADA',
       unidadCodigos: repuesto.unidades, motivo: `Repuesto devuelto al inventario, orden de servicio #${orden.folio}` };
   } else {
-    const catalogo = await disponibles(env, orden.local_id);
+    const catalogo = await disponibles(env, sesion, orden.local_id);
     let p: RepuestoDisponible | undefined;
     let unidad: string | undefined;
     if (cambio.accion === 'escanear') {

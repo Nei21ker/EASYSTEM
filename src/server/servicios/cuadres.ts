@@ -1,15 +1,16 @@
 // Cuadre de caja diario por local (migración 0034 de Postgres). Reglas: administrador, gerente y encargado (este solo
 // de su local); un cuadre por local y día; ABIERTO (borrador) → CERRADO; cerrado no se modifica (solo se reabre, y eso lo
 // hacen únicamente el administrador y el gerente). LO ESPERADO LO CALCULA EL SERVIDOR con las ventas y devoluciones de
-// ese local y día del negocio: quien cuadra solo declara lo contado y sube las fotos.
+// ese local y día del negocio: quien cuadra declara lo contado y puede adjuntar un respaldo.
 import { esGerencia, esGlobal, localAccesible, alcanceDe, condicionAlcance, type Sesion } from '../authz';
 import { sentenciasCambio } from '../cambios';
 import type { Entorno } from '../entorno';
 import { ErrorApi } from '../errores';
 import { ahoraISO, nuevoId, rangoDelDiaUTC, redondear2 } from '../util';
-import { esperadoDelDia, problemaParaCerrar, TIPOS_FOTO_CUADRE } from '../../utils/cuadre';
+import { esperadoDelDia, problemaParaCerrar, TIPOS_FOTO_CUADRE, ventaDelCuadre } from '../../utils/cuadre';
+import { leerCashea } from '../../utils/cashea';
 import { METODOS_PAGO } from '../../utils/pagos';
-import type { ContadoCuadre, CuadreCaja, EsperadoCuadre, FotoCuadre, PagoVenta } from '../../types/database.types';
+import type { ContadoCuadre, CuadreCaja, EsperadoCuadre, FotoCuadre, PagoVenta, Venta, VentaDelCuadre } from '../../types/database.types';
 
 const ZONA_POR_DEFECTO = 'America/Caracas';
 const MAX_FOTOS = 40;
@@ -78,6 +79,29 @@ export async function calcularEsperadoCuadre(env: Entorno, sesion: Sesion, local
   );
 }
 
+/** Ventas del mismo local y día de negocio, consultadas al abrir el desglose del cuadre. */
+export async function listarVentasDelCuadre(env: Entorno, sesion: Sesion, localId: string, fecha: string): Promise<VentaDelCuadre[]> {
+  await exigirAcceso(env, sesion, localId);
+  validarFecha(fecha);
+  const { desde, hasta } = rangoDelDiaUTC(fecha, env.ZONA_HORARIA ?? ZONA_POR_DEFECTO);
+  type Fila = Parameters<typeof ventaDelCuadre>[0];
+  const { results } = await env.DB.prepare(`
+    SELECT folio, fecha, cliente_cedula, cliente_nombre, vendedor_nombre, referencia_pago_movil, items, pagos, metodo_pago, total, total_bs,
+      cashea_orden, cashea_inicial_usd, cashea_financiado_usd
+    FROM ventas WHERE local_id = ? AND fecha >= ? AND fecha < ?
+    ORDER BY fecha DESC, folio DESC
+  `).bind(localId, desde, hasta).all<Omit<Fila, 'items' | 'pagos' | 'cashea'> & Parameters<typeof leerCashea>[0] & {
+    items: string;
+    pagos: string | null;
+  }>();
+  return results.map((venta) => ventaDelCuadre({
+    ...venta,
+    items: analizar<Venta['items']>(venta.items, []),
+    pagos: analizar<Venta['pagos']>(venta.pagos, null),
+    cashea: leerCashea(venta),
+  }));
+}
+
 export async function listarCuadresDelDia(env: Entorno, sesion: Sesion, fecha: string): Promise<CuadreCaja[]> {
   if (!esGerencia(sesion.rol)) throw new ErrorApi(403, 'Tu rol no tiene acceso al cuadre de caja.', 'sin_permiso');
   validarFecha(fecha);
@@ -133,9 +157,12 @@ export async function guardarCuadre(env: Entorno, sesion: Sesion, datos: DatosCu
   const existente = await env.DB.prepare('SELECT id, estado, registrado_nombre FROM cuadres_caja WHERE local_id = ? AND fecha = ?').bind(datos.localId, datos.fecha).first<{ id: string; estado: string; registrado_nombre: string | null }>();
   if (existente?.estado === 'CERRADO') throw new ErrorApi(409, 'Este cuadre ya está cerrado y no se puede modificar.', 'cuadre_cerrado');
 
+  const versionVentas = datos.cerrar
+    ? (await env.DB.prepare("SELECT version FROM cambios WHERE tabla = 'ventas' AND local_id = ?").bind(datos.localId).first<number>('version')) ?? 0
+    : null;
   const esperado = await calcularEsperadoCuadre(env, sesion, datos.localId, datos.fecha);
   if (datos.cerrar) {
-    const problema = problemaParaCerrar(esperado, contado, datos.fotos);
+    const problema = problemaParaCerrar(esperado, contado);
     if (problema) throw new ErrorApi(400, problema, 'cuadre_incompleto');
   }
 
@@ -145,19 +172,25 @@ export async function guardarCuadre(env: Entorno, sesion: Sesion, datos: DatosCu
   const cerradoPor = datos.cerrar ? sesion.nombre : null;
   const id = existente?.id ?? nuevoId();
   const db = env.DB;
+  const ventasSinCambios = "COALESCE((SELECT version FROM cambios WHERE tabla = 'ventas' AND local_id = ?), 0) = ?";
+  const validarVersion = versionVentas == null ? '' : ventasSinCambios;
+  const versionParams = versionVentas == null ? [] : [datos.localId, versionVentas];
   try {
-    await db.batch([
+    const [guardado] = await db.batch([
       existente
         ? db
-            .prepare('UPDATE cuadres_caja SET esperado = ?, contado = ?, fotos = ?, notas = ?, estado = ?, cerrado_en = ?, cerrado_por = ?, updated_at = ? WHERE id = ?')
-            .bind(JSON.stringify(esperado), JSON.stringify(contado), JSON.stringify(datos.fotos), notas, estado, cerradoEn, cerradoPor, ahora, id)
+            .prepare(`UPDATE cuadres_caja SET esperado = ?, contado = ?, fotos = ?, notas = ?, estado = ?, cerrado_en = ?, cerrado_por = ?, updated_at = ?
+              WHERE id = ? ${validarVersion ? `AND ${validarVersion}` : ''} RETURNING id`)
+            .bind(JSON.stringify(esperado), JSON.stringify(contado), JSON.stringify(datos.fotos), notas, estado, cerradoEn, cerradoPor, ahora, id, ...versionParams)
         : db
             .prepare(
-              'INSERT INTO cuadres_caja (id, local_id, fecha, estado, esperado, contado, fotos, notas, registrado_por, registrado_nombre, cerrado_en, cerrado_por, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+              `INSERT INTO cuadres_caja (id, local_id, fecha, estado, esperado, contado, fotos, notas, registrado_por, registrado_nombre, cerrado_en, cerrado_por, created_at, updated_at)
+              SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? ${validarVersion ? `WHERE ${validarVersion}` : ''} RETURNING id`
             )
-            .bind(id, datos.localId, datos.fecha, estado, JSON.stringify(esperado), JSON.stringify(contado), JSON.stringify(datos.fotos), notas, sesion.userId, sesion.nombre, cerradoEn, cerradoPor, ahora, ahora),
+            .bind(id, datos.localId, datos.fecha, estado, JSON.stringify(esperado), JSON.stringify(contado), JSON.stringify(datos.fotos), notas, sesion.userId, sesion.nombre, cerradoEn, cerradoPor, ahora, ahora, ...versionParams),
       ...sentenciasCambio(db, ['cuadres_caja'], datos.localId),
     ]);
+    if (!guardado.results.length) throw new ErrorApi(409, 'Las ventas cambiaron durante el cierre. Actualiza el cuadre e inténtalo otra vez.', 'cuadre_desactualizado');
   } catch (err) {
     if (err instanceof Error && /día futuro/.test(err.message)) throw new ErrorApi(400, 'No se puede hacer el cuadre de un día futuro.', 'fecha_invalida');
     if (err instanceof Error && /ya está cerrado/.test(err.message)) throw new ErrorApi(409, 'Este cuadre ya está cerrado y no se puede modificar.', 'cuadre_cerrado');

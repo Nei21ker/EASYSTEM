@@ -43,7 +43,7 @@ async function rechazo(promesa: Promise<unknown>, status: number, codigo?: strin
 
 const vidrio = { codigo_barras: '2000000000015', nombre: 'Vidrio sencillo Samsung A15', categoria: 'Vidrios Templados', precio_venta: 1, control_por_cantidad: 1 };
 const n = async (sql: string, ...v: unknown[]) => (await env.DB.prepare(sql).bind(...v).first<{ n: number }>())!.n;
-const stock = async (id: string, local = vidrios) => (await env.DB.prepare('SELECT stock_actual AS n FROM inventario_local WHERE producto_id = ? AND local_id = ?').bind(id, local).first<{ n: number }>())?.n ?? 0;
+const stock = async (id: string, local: string = vidrios) => (await env.DB.prepare('SELECT stock_actual AS n FROM inventario_local WHERE producto_id = ? AND local_id = ?').bind(id, local).first<{ n: number }>())?.n ?? 0;
 const unidades = (id: string) => n('SELECT count(*) AS n FROM unidades_producto WHERE producto_id = ?', id);
 
 /** Un vidrio por cantidad con `inicial` piezas en el local de vidrios */
@@ -186,6 +186,23 @@ describe('pieza defectuosa al vender', () => {
 });
 
 describe('bajas por cantidad (Descargo) y lista de pérdidas', () => {
+  it('solo gerente y administrador corrigen stock por cantidad sin registrar una pérdida', async () => {
+    const p = await vidrioConStock(23);
+    await registrarMovimiento(env, admin, { productoId: p.id, tipo: 'ENTRADA', cantidad: 5, localId: accesorios });
+    const ajuste = { productoId: p.id, localId: vidrios, cantidad: 20, ajusteInventario: true, nota: 'Ingreso por error' };
+    await rechazo(darDeBajaPorCantidad(env, encargado, ajuste), 403, 'sin_permiso');
+    await rechazo(darDeBajaPorCantidad(env, vendedor, ajuste), 403, 'sin_permiso');
+    expect(await stock(p.id)).toBe(23);
+    const { movimiento } = await darDeBajaPorCantidad(env, gerente, ajuste);
+    expect(movimiento).toMatchObject({ tipo: 'BAJA', cantidad: 20, motivo: 'Corrección de inventario: Ingreso por error' });
+    expect(await stock(p.id)).toBe(3);
+    expect(await stock(p.id, accesorios)).toBe(5);
+    await rechazo(darDeBajaPorCantidad(env, admin, { ...ajuste, cantidad: 4 }), 409, 'stock_insuficiente');
+    await darDeBajaPorCantidad(env, admin, { ...ajuste, cantidad: 1 });
+    expect(await stock(p.id)).toBe(2);
+    expect(await listarMermas(env, admin)).toEqual([]);
+  });
+
   it('se bota cierta cantidad con su motivo; queda en movimientos y en la lista', async () => {
     const p = await vidrioConStock(10);
     const baja = await darDeBajaPorCantidad(env, encargado, { productoId: p.id, localId: vidrios, cantidad: 4, motivo: 'DANADO_AL_COLOCAR', nota: 'se cayó la caja' });
