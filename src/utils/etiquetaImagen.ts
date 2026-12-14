@@ -337,20 +337,21 @@ export function construirPdfDeJpegs(jpegs: { bytes: Uint8Array; ancho: number; a
 
 /** PDF con una etiqueta por página (solo en el navegador: dibuja cada etiqueta y la guarda como JPEG). */
 export async function etiquetasComoPdf(etiquetas: Pick<EtiquetaPedida, 'codigo' | 'nombre'>[], formato: FormatoEtiqueta, tipo: TipoCodigoEtiqueta = 'qr'): Promise<Blob> {
+  if (etiquetas.length === 0) throw new Error('No hay páginas para el PDF.');
   const ancho = pixeles(formato.anchoMm);
   const alto = pixeles(formato.altoMm);
+  const canvas = document.createElement('canvas');
+  canvas.width = ancho;
+  canvas.height = alto;
+  const contexto = canvas.getContext('2d');
+  if (!contexto) throw new Error('El navegador no pudo preparar el PDF.');
+  contexto.fillStyle = '#fff';
   const jpegs: { bytes: Uint8Array; ancho: number; alto: number }[] = [];
   for (const [i, e] of etiquetas.slice(0, MAX_ETIQUETAS_POR_PDF).entries()) {
     if (i > 0 && i % 25 === 0) await new Promise((r) => setTimeout(r, 0)); // deja respirar a la pantalla en lotes grandes
     const imagen = new Image();
     imagen.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgEtiqueta(e, formato, tipo))}`;
     await imagen.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = ancho;
-    canvas.height = alto;
-    const contexto = canvas.getContext('2d');
-    if (!contexto) throw new Error('El navegador no pudo preparar el PDF.');
-    contexto.fillStyle = '#fff';
     contexto.fillRect(0, 0, ancho, alto);
     contexto.drawImage(imagen, 0, 0, ancho, alto);
     const blob = await new Promise<Blob | null>((resolver) => canvas.toBlob(resolver, 'image/jpeg', 0.95));

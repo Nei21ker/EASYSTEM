@@ -16,9 +16,6 @@
 // sincronizarPendientes(). Ver ConnectionStatus.astro para el indicador de UI.
 import { modoServidor } from './modo';
 import { categoriaDeForros, UMBRAL_FORROS, type ConsultaCampanaStock } from '../utils/alertasStock';
-import * as deudasProveedoresDb from './db/deudasProveedores';
-import { fechaDeudaValida, fechaLimiteDeudas, MAX_ALERTAS_PROVEEDORES, montoProveedorEnCentavos } from '../utils/deudasProveedores';
-import type { AlertasDeudasProveedores, DeudaProveedor, NuevaDeudaProveedor, NuevoAbonoProveedor } from '../types/proveedores';
 import { puedeGuardarPrecioDeCaja } from './permisosPrecios';
 import type { ColorLocal } from '../types/apariencia';
 import { esErrorDeRed } from '../utils/red';
@@ -76,6 +73,9 @@ import { errorCantidadCarga, mensajeSinPrecio, productoEnCarga, TIPO_LOCAL_CARGA
 import { errorPrecioBs, esMonedaPrecio, normalizarPrecioBs, normalizarPreciosCaja, tienePrecioEnBs, usdDesdeBs, type CambioPrecioCaja, type GrupoPrecioFijoBs, type MonedaPrecio, type PrecioGuardadoCaja } from '../utils/precioBs';
 import * as mermasDb from './db/mermas';
 import * as promotoresDb from './db/promotores';
+import * as deudasProveedoresDb from './db/deudasProveedores';
+import { fechaDeudaValida, fechaLimiteDeudas, MAX_ALERTAS_PROVEEDORES, montoProveedorEnCentavos } from '../utils/deudasProveedores';
+import type { AlertasDeudasProveedores, DeudaProveedor, NuevaDeudaProveedor, NuevoAbonoProveedor } from '../types/proveedores';
 import * as esperaDb from './db/espera';
 import * as inversionDb from './db/inversion';
 import * as intercambiosDb from './db/intercambios';
@@ -3860,6 +3860,7 @@ export async function buscarVentaPorUnidad(lectura: string): Promise<Venta | nul
     .sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime() || b.folio - a.folio)[0] ?? null;
 }
 
+// -----------------------------------------------------------------------------
 // Devoluciones y cambios de producto
 // ----------------------------------------------------------------------------
 
@@ -4827,6 +4828,7 @@ async function exigirAccesoNomina(): Promise<void> {
 }
 
 const textoLimpio = (v: string | null | undefined) => (v ?? '').trim().replace(/\s+/g, ' ');
+
 
 export async function cargarNominaSemanal(inicio: string): Promise<NominaSemanal> {
   await exigirAccesoNomina();

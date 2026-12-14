@@ -1,5 +1,4 @@
-// Cobro rápido del Local Vidrios: los datos del cliente son opcionales SOLO en locales de tipo vidrios.
-// En los demás locales siguen siendo obligatorios, y si en Vidrios se escribe algo se valida completo.
+// Todos los locales pueden vender sin cliente o con sus datos completos.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { crearEntornoDePrueba, crearUsuarioDePrueba, IDS_LOCALES, peticionComo, reiniciarBase, sembrarLocales, type UsuarioDePrueba } from './ayudas';
 import { cargarSesion, type Sesion } from '../../src/server/authz';
@@ -7,6 +6,8 @@ import { ErrorApi } from '../../src/server/errores';
 import { guardarVenta, listarVentas } from '../../src/server/servicios/ventas';
 import { CLIENTE_SIN_DATOS, esClienteSinDatos } from '../../src/utils/clienteSinDatos';
 import type { NuevaVenta } from '../../src/types/database.types';
+import { LOCAL_PANTALLAS_ID, localesPorDefecto } from '../../src/lib/constantes-locales';
+import { esquemaVenta } from '../../src/server/esquemas';
 
 const env = crearEntornoDePrueba();
 const { accesorios, vidrios } = IDS_LOCALES;
@@ -91,13 +92,26 @@ describe('venta sin datos del cliente (cobro rápido)', () => {
     expect(await listarVentas(env, sA, {})).toEqual([]);
   });
 
-  it('en los demás locales los datos del cliente siguen siendo obligatorios', async () => {
-    await rechazo(guardarVenta(env, sVA, venta(accesorios)), 400, /datos del cliente/i);
-    await rechazo(
-      guardarVenta(env, sVA, venta(accesorios, { cliente_cedula: CLIENTE_SIN_DATOS.cedula, cliente_nombre: CLIENTE_SIN_DATOS.nombre, cliente_telefono: CLIENTE_SIN_DATOS.telefono })),
-      400,
-      /datos del cliente/i
+  it('en Accesorios acepta una venta sin datos, incluso si llega desde la cola sin conexión', async () => {
+    const guardada = await guardarVenta(env, sVA, venta(accesorios));
+    const sincronizada = await guardarVenta(
+      env,
+      sVA,
+      venta(accesorios, { cliente_cedula: CLIENTE_SIN_DATOS.cedula, cliente_nombre: CLIENTE_SIN_DATOS.nombre, cliente_telefono: CLIENTE_SIN_DATOS.telefono })
     );
-    expect(await listarVentas(env, sA, {})).toEqual([]);
+    expect(esClienteSinDatos(guardada)).toBe(true);
+    expect(esClienteSinDatos(sincronizada)).toBe(true);
+    expect(await clientesGuardados()).toBe(0);
+  });
+
+  it('la API permite omitir por completo los campos del cliente en todos los locales, incluido Pantallas', async () => {
+    await env.DB.prepare("INSERT OR IGNORE INTO locales (id, nombre, tipo) VALUES (?, 'Local de pantallas', 'servicio_tecnico')").bind(LOCAL_PANTALLAS_ID).run();
+    for (const local of [...localesPorDefecto().map(({ id }) => id), LOCAL_PANTALLAS_ID]) {
+      const { cliente_cedula, cliente_nombre, cliente_telefono, ...sinCliente } = venta(local);
+      const guardada = await guardarVenta(env, sA, esquemaVenta.parse(sinCliente) as NuevaVenta);
+      expect(guardada.local_id).toBe(local);
+      expect(esClienteSinDatos(guardada)).toBe(true);
+    }
+    expect(await clientesGuardados()).toBe(0);
   });
 });

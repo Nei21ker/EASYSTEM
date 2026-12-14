@@ -259,6 +259,26 @@ export const proveedores = sqliteTable('proveedores', {
   updated_at: marca('updated_at'),
 });
 
+export const deudas_proveedores = sqliteTable('deudas_proveedores', {
+  id: text('id').primaryKey(),
+  local_id: text('local_id').notNull(),
+  nombre: text('nombre').notNull(),
+  fecha: text('fecha').notNull(),
+  monto_centavos: integer('monto_centavos').notNull(),
+  saldo_centavos: integer('saldo_centavos').notNull(),
+  creado_por: text('creado_por'),
+  creado_en: marca('creado_en'),
+});
+
+export const abonos_proveedores = sqliteTable('abonos_proveedores', {
+  id: text('id').primaryKey(),
+  deuda_id: text('deuda_id').notNull(),
+  fecha: text('fecha').notNull(),
+  monto_centavos: integer('monto_centavos').notNull(),
+  registrado_por: text('registrado_por'),
+  registrado_en: marca('registrado_en'),
+});
+
 export const inversiones = sqliteTable('inversiones', {
   id: text('id').primaryKey(),
   local_id: text('local_id').notNull(),

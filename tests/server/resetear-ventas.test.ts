@@ -65,9 +65,8 @@ async function vender(productoId: string, localId: string, cantidad: number, ses
   return { id: v.id, folio: v.folio, codigos: unidadCodigos };
 }
 
-/** Devuelve piezas de una venta: vuelven al stock (ENTRADA con sus códigos) y queda el registro de la devolución. */
+/** Registra la devolución y sus movimientos por el mismo servicio. */
 async function devolver(venta: { id: string; folio: number }, productoId: string, codigos: string[], nuevos: VentaItem[] = []): Promise<void> {
-  await registrarMovimiento(env, sA, { productoId, tipo: 'ENTRADA', cantidad: codigos.length, localId: accesorios, motivo: 'Devolución', unidadCodigos: codigos });
   await guardarDevolucion(env, sA, {
     fecha: '2026-11-03T16:00:00.000Z', local_id: accesorios, venta_id: venta.id, venta_folio: venta.folio, motivo: 'No le quedó',
     items_devueltos: [{ producto_id: productoId, nombre: 'Producto', codigo_barras: '2000000000015', cantidad: codigos.length, precio_unitario: 6, unidades: codigos }],
@@ -114,8 +113,7 @@ describe('resetearVentas', () => {
     await entrada(P, accesorios, 5);
     await entrada(Q, accesorios, 5);
     const v = await vender(P, accesorios, 1);
-    const salida = await registrarMovimiento(env, sA, { productoId: Q, tipo: 'SALIDA', cantidad: 1, localId: accesorios, motivo: 'Cambio' });
-    await devolver(v, P, v.codigos, [{ producto_id: Q, nombre: 'Cable', codigo_barras: '2000000000022', cantidad: 1, precio_unitario: 5, unidades: salida.unidadCodigos }]);
+    await devolver(v, P, v.codigos, [{ producto_id: Q, nombre: 'Cable', codigo_barras: '2000000000022', cantidad: 1, precio_unitario: 5 }]);
     expect([await stock(P, accesorios), await stock(Q, accesorios)]).toEqual([5, 4]);
 
     await resetearVentas(env, sA, { localId: accesorios });

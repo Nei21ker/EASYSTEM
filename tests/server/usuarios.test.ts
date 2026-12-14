@@ -47,9 +47,9 @@ const nuevo = (rol: Rol, localId: string | null, extra: Record<string, unknown> 
 });
 
 describe('crearUsuario', () => {
-  it('el administrador crea cualquiera de los seis roles', async () => {
+  it('el administrador crea cualquiera de los roles disponibles', async () => {
     const a = await sesionDe(admin);
-    for (const [rol, local] of [['administrador', null], ['gerente', null], ['contador', null], ['encargado', accesorios], ['vendedor', vidrios], ['tecnico', servicio]] as const) {
+    for (const [rol, local] of [['administrador', null], ['gerente', null], ['contador', null], ['utility', null], ['tecnico', servicio]] as const) {
       const id = await crearUsuario(env, a, nuevo(rol, local));
       const perfil = await env.DB.prepare('SELECT rol, local_id FROM perfiles WHERE id = ?').bind(id).first();
       expect(perfil).toEqual({ rol, local_id: local });
@@ -62,9 +62,9 @@ describe('crearUsuario', () => {
     expect(perfil).toEqual({ local_id: null });
   });
 
-  it('el gerente crea encargados, vendedores, técnicos y contadores', async () => {
+  it('el gerente crea Utility, técnicos y contadores', async () => {
     const g = await sesionDe(gerente);
-    for (const rol of ['encargado', 'vendedor', 'tecnico'] as const) {
+    for (const rol of ['utility', 'tecnico'] as const) {
       expect(await crearUsuario(env, g, nuevo(rol, accesorios))).toBeTruthy();
     }
     const id = await crearUsuario(env, g, nuevo('contador', accesorios));
@@ -83,12 +83,12 @@ describe('crearUsuario', () => {
 
   it('un rol de local sin local, o con un local que no existe, se rechaza con 400', async () => {
     const a = await sesionDe(admin);
-    await rechazo(crearUsuario(env, a, nuevo('vendedor', null)), 400, 'Elige el local al que pertenece el empleado.');
-    await rechazo(crearUsuario(env, a, nuevo('vendedor', 'no-existe')), 400, /local/i);
+    await rechazo(crearUsuario(env, a, nuevo('tecnico', null)), 400, 'Elige el local al que pertenece el empleado.');
+    await rechazo(crearUsuario(env, a, nuevo('tecnico', 'no-existe')), 400, /local/i);
   });
 
   it('el correo repetido se rechaza con 409', async () => {
-    await rechazo(crearUsuario(env, await sesionDe(admin), nuevo('vendedor', accesorios, { email: vendedor.email })), 409);
+    await rechazo(crearUsuario(env, await sesionDe(admin), nuevo('utility', null, { email: vendedor.email })), 409);
   });
 
   it('con todos los locales bloqueados, el gerente no puede crear usuarios', async () => {
@@ -118,11 +118,12 @@ describe('actualizarUsuario', () => {
     await rechazo(actualizarUsuario(env, a, admin.id, { status: 'inactive' }), 403, 'No puedes cambiar tu propio rol ni tu propio estado.');
   });
 
-  it('el gerente cambia el local y el estado de un encargado, y solo puede dejarlo en roles de local', async () => {
+  it('el gerente cambia el local y el estado de un encargado existente y puede convertirlo a Utility', async () => {
     const g = await sesionDe(gerente);
     await actualizarUsuario(env, g, encargado.id, { localId: accesorios, status: 'inactive' });
     expect(await env.DB.prepare('SELECT local_id, status FROM perfiles WHERE id = ?').bind(encargado.id).first()).toEqual({ local_id: accesorios, status: 'inactive' });
-    await actualizarUsuario(env, g, encargado.id, { rol: 'vendedor' });
+    await actualizarUsuario(env, g, encargado.id, { rol: 'utility' });
+    expect(await env.DB.prepare('SELECT rol, local_id FROM perfiles WHERE id = ?').bind(encargado.id).first()).toEqual({ rol: 'utility', local_id: null });
     await rechazo(actualizarUsuario(env, g, encargado.id, { rol: 'gerente' }), 403);
   });
 

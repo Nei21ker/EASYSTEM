@@ -1,6 +1,6 @@
-// Cobro rápido (Local Vidrios), modo demo: la venta sin datos del cliente solo se acepta en Vidrios y queda marcada como «sin datos».
+// Cobro rápido, modo demo: el cliente es opcional en todos los locales.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LOCAL_ACCESORIOS_ID, LOCAL_VIDRIOS_ID } from '../../src/lib/constantes-locales';
+import { localesPorDefecto } from '../../src/lib/constantes-locales';
 import { CLIENTE_SIN_DATOS, clienteVacio, esClienteSinDatos, textoCliente } from '../../src/utils/clienteSinDatos';
 import { ETIQUETA_COBRO_RAPIDO } from '../../src/utils/formularioPagos';
 import { METODOS_PAGO } from '../../src/utils/pagos';
@@ -65,22 +65,20 @@ describe('ayudas del cliente «sin datos»', () => {
 });
 
 describe('demo: venta sin datos del cliente', () => {
-  it('en el Local Vidrios se registra sin cliente', async () => {
-    const s = await cargarEn(LOCAL_VIDRIOS_ID);
+  const localesOpcionales = localesPorDefecto().map(({ nombre, id }) => [nombre, id]);
+
+  it.each(localesOpcionales)('en %s se registra sin cliente', async (_nombre, local) => {
+    const s = await cargarEn(local);
     const venta = await vender(s, null);
     expect(esClienteSinDatos(venta)).toBe(true);
     expect(venta.cliente_nombre).toBe(CLIENTE_SIN_DATOS.nombre);
   });
 
-  it('en Vidrios, con datos escritos a medias se rechaza; completos se guardan', async () => {
-    const s = await cargarEn(LOCAL_VIDRIOS_ID);
+  it.each(localesOpcionales)('en %s se rechazan los datos a medias y se guardan los completos', async (_nombre, local) => {
+    const s = await cargarEn(local);
     await expect(vender(s, { cedula: 'V-12345678', nombre: '', apellido: '', telefono: '' })).rejects.toThrow(/datos del cliente/i);
     const venta = await vender(s, { cedula: 'V-12345678', nombre: 'Ana Pérez', apellido: 'Pérez', telefono: '04141234567' });
     expect(esClienteSinDatos(venta)).toBe(false);
   });
 
-  it('en los demás locales el cliente sigue siendo obligatorio', async () => {
-    const s = await cargarEn(LOCAL_ACCESORIOS_ID);
-    await expect(vender(s, null)).rejects.toThrow(/datos del cliente/i);
-  });
 });

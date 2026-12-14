@@ -106,7 +106,7 @@ describe('quitar productos del listado de un local', () => {
     await registrarMovimiento(env, s, { productoId: p, tipo: 'SALIDA', cantidad: 1, localId: vidrios });
     await entrar(p, 2, accesorios);
     const r = await quitarProductosDelLocal(env, await sesionDe(gerente), vidrios, [p, 'no-existe']);
-    expect(r).toEqual({ eliminados: [p], bloqueados: [] });
+    expect(r).toEqual({ eliminados: [p], bloqueados: [], unidadesRetiradas: 0 });
     expect(await cuenta('inventario_local', p)).toBe(1);
     expect(await env.DB.prepare('SELECT stock_actual FROM inventario_local WHERE producto_id = ? AND local_id = ?').bind(p, accesorios).first('stock_actual')).toBe(2);
     expect(await cuenta('movimientos_inventario', p)).toBe(3);
@@ -114,6 +114,19 @@ describe('quitar productos del listado de un local', () => {
     await rechazo(eliminarProducto(env, s, p), 409, 'producto_con_historial');
     await entrar(p, 1, vidrios);
     expect(await cuenta('inventario_local', p)).toBe(2);
+  });
+
+  it('registra una baja con el stock confirmado y conserva el inventario de otro local', async () => {
+    const s = await sesionDe(admin);
+    const p = await nuevo('Forro ingresado en el local equivocado');
+    await entrar(p, 3, vidrios);
+    await entrar(p, 2, accesorios);
+    const retirado = await quitarProductosDelLocal(env, s, vidrios, [p], [{ id: p, stock: 3 }]);
+    expect(retirado).toEqual({ eliminados: [p], bloqueados: [], unidadesRetiradas: 3 });
+    expect(await cuenta('inventario_local', p)).toBe(1);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM unidades_producto WHERE producto_id = ? AND local_id = ? AND estado = 'BAJA'").bind(p, vidrios).first('n')).toBe(3);
+    expect(await env.DB.prepare("SELECT cantidad FROM movimientos_inventario WHERE producto_id = ? AND local_id = ? AND tipo = 'BAJA'").bind(p, vidrios).first('cantidad')).toBe(3);
+    expect(await env.DB.prepare('SELECT stock_actual FROM inventario_local WHERE producto_id = ? AND local_id = ?').bind(p, accesorios).first('stock_actual')).toBe(2);
   });
 
   it('protege el stock y cualquier pieza disponible aunque exista un descuadre de saldo', async () => {

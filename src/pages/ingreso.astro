@@ -285,6 +285,7 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
   import { esGerencia } from '../lib/auth';
   import { codigoVisible, esCodigoUnidad, normalizarCodigoUnidad, normalizarReferencia } from '../utils/codigos';
   import { esPorCantidad } from '../utils/controlPorCantidad';
+  import { detalleUnidadDeOtroLocal } from '../utils/unidadesVenta';
   import {
     buscarFormatoEtiqueta,
     buscarTipoCodigo,
@@ -496,7 +497,16 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
   async function localizarPorUnidad(codigo: string) {
     buscar.value = '';
     pintarResultados();
-    const unidad = await inventoryService.obtenerUnidadPorCodigo(codigo).catch(() => null);
+    const unidad = await inventoryService.obtenerUnidadPorCodigo(codigo, true).catch((err: unknown) => {
+      avisar(err instanceof Error ? err.message : 'No se pudo consultar la pieza.');
+      return undefined;
+    });
+    if (unidad === undefined) return;
+    const local = (await inventoryService.obtenerContextoLocal())?.local;
+    if (unidad && local && unidad.local_id !== local.id) {
+      avisar(detalleUnidadDeOtroLocal(codigo, unidad.local_nombre));
+      return;
+    }
     if (!unidad || !producto(unidad.producto_id)) {
       avisar(`El código ${codigo} no corresponde a ninguna unidad registrada.`);
       return;
@@ -717,12 +727,16 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
     }
 
     guardarLote();
-    try {
-      productos = await inventoryService.listarProductos({ catalogoCompleto: true });
-      await cargarSinEtiqueta();
-    } catch {
+    const imprimirAhora = imprimir && fallos.length === 0;
+    // El ingreso ya devolvió los códigos nuevos. Solo esperamos la consulta si se pidieron también unidades anteriores.
+    const necesitaUnidadesAnteriores = lote.some((l) => {
+      const p = producto(l.id);
+      return p && !esPorCantidad(p) && l.copias > (l.unidades?.length ?? 0);
+    });
+    const recarga = refrescarExistencias().catch(() => {
       /* sin red: se muestran las existencias de antes; el registro ya está hecho */
-    }
+    });
+    if (!imprimirAhora || necesitaUnidadesAnteriores) await recarga;
     registrandoIngreso = false;
     botones.forEach((b, i) => {
       b.disabled = false;
@@ -743,7 +757,7 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
     }
     window.dispatchEvent(new Event('easystem:productos-cambiaron'));
 
-    if (imprimir && fallos.length === 0) {
+    if (imprimirAhora) {
       const etiquetas = reunirEtiquetas();
       if (etiquetas) await abrirGaleria(etiquetas, false, true);
     }
@@ -837,7 +851,7 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
     ($('ig-galeria-descargar') as HTMLButtonElement).disabled = archivos.length === 0;
   }
 
-  /** Genera la tira y el PDF (y las imágenes sueltas la primera vez); se vuelve a llamar si cambia la separación. */
+  /** La descarga automática solo necesita el PDF. El diálogo manual también ofrece los formatos de imagen. */
   async function prepararGaleria(incluirSueltas: boolean) {
     const version = ++galeriaVersion;
     const formato = formatoElegido();
@@ -849,7 +863,9 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
     try {
       // Con más de 40 etiquetas solo el PDF las incluye todas: la tira y las imágenes sueltas (y la vista previa) cubren las primeras 40
       const [tira, pdf, sueltas] = await Promise.all([
-        galeriaEtiquetas.length > MAX_ETIQUETAS_POR_TIRA ? Promise.resolve(null) : tiraComoPng(galeriaEtiquetas, formato, tipo, separacion),
+        galeriaDescargaAutomatica || galeriaEtiquetas.length > MAX_ETIQUETAS_POR_TIRA
+          ? null
+          : tiraComoPng(galeriaEtiquetas, formato, tipo, separacion),
         etiquetasComoPdf(galeriaEtiquetas, formato, tipo),
         incluirSueltas ? prepararArchivosEtiquetas(galeriaEtiquetas, formato, tipo) : Promise.resolve(galeriaSueltas),
       ]);
@@ -867,6 +883,7 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
       }
       galeriaError.classList.add('hidden');
     } catch (err) {
+      if (version !== galeriaVersion) return;
       galeriaError.textContent = err instanceof Error ? err.message : 'No se pudieron preparar las etiquetas.';
       galeriaError.classList.remove('hidden');
     }
@@ -902,7 +919,7 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
     const boton = esReimpresion ? 'Reimprimir etiquetas' : 'Imprimir etiquetas';
     $('ig-galeria-titulo').textContent = boton;
     $('ig-galeria-cuenta').textContent =
-      `${envio.length} etiqueta${envio.length === 1 ? '' : 's'}${esReimpresion ? ' (mismo código que la anterior)' : ''}${restantes > 0 ? ` (faltan ${restantes} más: al terminar, vuelve a pulsar "${descargaAutomatica ? 'Imprimir etiquetas del lote' : boton}" para las siguientes)` : ''}${muchas ? ` · el PDF las incluye todas; abajo solo se ven las primeras ${MAX_ETIQUETAS_POR_TIRA}` : ''}`;
+      `${envio.length} etiqueta${envio.length === 1 ? '' : 's'}${esReimpresion ? ' (mismo código que la anterior)' : ''}${restantes > 0 ? ` (faltan ${restantes} más: al terminar, vuelve a pulsar "${descargaAutomatica ? 'Imprimir etiquetas del lote' : boton}" para las siguientes)` : ''}${muchas && !descargaAutomatica ? ` · el PDF las incluye todas; abajo solo se ven las primeras ${MAX_ETIQUETAS_POR_TIRA}` : ''}`;
     galeriaModo.value = 'pdf';
     galeriaImagenes.innerHTML = '';
     copiarMedidaAGaleria();

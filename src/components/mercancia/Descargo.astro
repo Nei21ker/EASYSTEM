@@ -303,6 +303,7 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
   import { formatearFecha } from '../../utils/format';
   import { htmlHojaDespacho, imprimirHoja } from '../../utils/hojasImpresas';
   import { esPorCantidad } from '../../utils/controlPorCantidad';
+  import { detalleUnidadDeOtroLocal } from '../../utils/unidadesVenta';
   import { DIAS_TRANSITO_ATRASADO, diasDesde, resumirEnvios } from '../../utils/envios';
   import { MOTIVOS_BAJA, MOTIVOS_MERMA, type Local, type Merma, type MotivoBaja, type MotivoMerma, type Producto, type Traslado, type UnidadProducto } from '../../types/database.types';
 
@@ -473,7 +474,7 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
     }
     let unidad: UnidadProducto | null = null;
     try {
-      unidad = await inventoryService.obtenerUnidadPorCodigo(codigo);
+      unidad = await inventoryService.obtenerUnidadPorCodigo(codigo, true);
     } catch (err) {
       avisar(`No se pudo consultar la pieza: ${mensaje(err)}`, 'error');
       return;
@@ -483,7 +484,7 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
       return;
     }
     if (unidad.local_id !== origenId) {
-      avisar(`La pieza ${codigo} es de otro local (${nombresLocal.get(unidad.local_id) ?? 'otro local'}), no del que sale la mercancía.`, 'error');
+      avisar(detalleUnidadDeOtroLocal(codigo, unidad.local_nombre ?? nombresLocal.get(unidad.local_id)), 'error');
       return;
     }
     if (unidad.estado !== 'DISPONIBLE') {

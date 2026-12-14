@@ -1,5 +1,5 @@
 /**
- * Ventas sin datos del cliente (cobro rápido del Local Vidrios).
+ * Ventas sin datos del cliente.
  *
  * La tabla `ventas` exige cédula, nombre y teléfono con un largo mínimo (CHECK de la migración 0001), así que una venta sin datos
  * guarda estos valores fijos en vez de campos vacíos: no hace falta tocar la base y todo lo que lee las ventas sigue funcionando.
