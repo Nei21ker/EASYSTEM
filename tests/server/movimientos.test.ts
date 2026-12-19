@@ -300,6 +300,27 @@ describe('lectura: movimientos y unidades', () => {
     await rechazo(listarMovimientos(env, sV, 100, vidrios), 403);
   });
 
+  it('busca entradas antiguas por producto antes de aplicar el límite, sin ampliar el local visible', async () => {
+    await env.DB.prepare("UPDATE productos SET nombre = 'Lámina iPhone XR' WHERE id = ?").bind(P).run();
+    const primera = await entrada(P, accesorios, 2);
+    const segunda = await entrada(P, accesorios, 1);
+    await entrada(P, vidrios, 1);
+    await salida(sV, P, accesorios, 1);
+    await entrada(Q, accesorios, 1);
+
+    const filtro = { buscar: 'XR LAMINA', tipo: 'ENTRADA' as const };
+    const primeraPagina = await listarMovimientos(env, sV, 1, accesorios, filtro);
+    expect(primeraPagina.map((m) => m.id)).toEqual([segunda.movimiento.id]);
+    expect((await listarMovimientos(env, sV, 1, accesorios, { ...filtro, offset: 1 })).map((m) => m.id)).toEqual([primera.movimiento.id]);
+
+    const referencia = primeraPagina[0].producto!.referencia!;
+    for (const buscar of [referencia.toLowerCase(), '2000000000015', primera.unidadCodigos[0].toLowerCase()]) {
+      expect((await listarMovimientos(env, sV, 2, accesorios, { buscar, tipo: 'ENTRADA' })).some((m) => m.id === primera.movimiento.id)).toBe(true);
+    }
+    expect(await listarMovimientos(env, sV, 5, accesorios, { buscar: '%' })).toEqual([]);
+    await rechazo(listarMovimientos(env, sV, 5, vidrios, filtro), 403);
+  });
+
   it('listarUnidades filtra por producto, estado, etiqueta y códigos, dentro del alcance', async () => {
     const a = await entrada(P, accesorios, 3);
     await entrada(P, vidrios, 2);
@@ -317,6 +338,10 @@ describe('lectura: movimientos y unidades', () => {
     const b = await entrada(P, vidrios, 1);
     expect((await obtenerUnidadPorCodigo(env, sV, a.unidadCodigos[0]))?.local_id).toBe(accesorios);
     expect(await obtenerUnidadPorCodigo(env, sV, b.unidadCodigos[0])).toBeNull();
+    await expect(obtenerUnidadPorCodigo(env, sV, b.unidadCodigos[0], true)).rejects.toMatchObject({
+      status: 409, codigo: 'unidad_otro_local', message: expect.stringContaining('Local Vidrios'),
+    });
+    expect(await obtenerUnidadPorCodigo(env, sG, b.unidadCodigos[0], true)).toMatchObject({ local_nombre: 'Local Vidrios' });
     expect((await obtenerUnidadPorCodigo(env, sG, b.unidadCodigos[0]))?.local_id).toBe(vidrios);
     expect(await obtenerUnidadPorCodigo(env, sG, '2199999999999')).toBeNull();
   });

@@ -138,29 +138,29 @@ describe('autorizar precios y códigos con su contraseña', () => {
 });
 
 describe('gestión de usuarios: solo administrador y gerente', () => {
-  const datos = (rol: 'supervisor' | 'vendedor', localId: string | null) => ({ email: `n${Math.random().toString(36).slice(2, 8)}@prueba.com`, nombre: 'Nuevo', clave: 'Clave-nueva-123', rol, localId });
+  const datos = (rol: 'supervisor' | 'utility', localId: string | null) => ({ email: `n${Math.random().toString(36).slice(2, 8)}@prueba.com`, nombre: 'Nuevo', clave: 'Clave-nueva-123', rol, localId });
 
-  it('el gerente y el administrador crean un supervisor SIN local (aunque se envíe uno)', async () => {
+  it('el gerente y el administrador crean Utility sin local', async () => {
     for (const actor of [gerente, admin]) {
-      const id = await crearUsuario(env, actor, datos('supervisor', accesorios));
-      expect(await env.DB.prepare('SELECT rol, local_id FROM perfiles WHERE id = ?').bind(id).first()).toEqual({ rol: 'supervisor', local_id: null });
+      const id = await crearUsuario(env, actor, datos('utility', accesorios));
+      expect(await env.DB.prepare('SELECT rol, local_id FROM perfiles WHERE id = ?').bind(id).first()).toEqual({ rol: 'utility', local_id: null });
     }
   });
 
   it('el gerente lo edita y lo elimina; el supervisor y el encargado no crean usuarios', async () => {
-    const id = await crearUsuario(env, gerente, datos('supervisor', null));
+    const id = await crearUsuario(env, gerente, datos('utility', null));
     await actualizarUsuario(env, gerente, id, { status: 'inactive' });
     expect(await env.DB.prepare('SELECT status FROM perfiles WHERE id = ?').bind(id).first()).toEqual({ status: 'inactive' });
     await eliminarUsuario(env, gerente, id);
     expect(await n('SELECT count(*) AS n FROM perfiles WHERE id = ?', id)).toBe(0);
-    await rechazo(crearUsuario(env, supervisor, datos('vendedor', accesorios)), 403);
-    await rechazo(crearUsuario(env, encargado, datos('vendedor', accesorios)), 403);
+    await rechazo(crearUsuario(env, supervisor, datos('utility', null)), 403);
+    await rechazo(crearUsuario(env, encargado, datos('utility', null)), 403);
   });
 
-  it('un encargado puede ascenderse a supervisor y pasa a no tener local', async () => {
-    const id = await crearUsuario(env, admin, datos('vendedor', accesorios));
-    await actualizarUsuario(env, gerente, id, { rol: 'supervisor' });
-    expect(await env.DB.prepare('SELECT rol, local_id FROM perfiles WHERE id = ?').bind(id).first()).toEqual({ rol: 'supervisor', local_id: null });
+  it('Supervisor queda reservado para José Antonio', async () => {
+    await rechazo(crearUsuario(env, admin, datos('supervisor', null)), 403);
+    const id = await crearUsuario(env, admin, datos('utility', null));
+    await rechazo(actualizarUsuario(env, gerente, id, { rol: 'supervisor' }), 403);
   });
 
   it('el supervisor no puede cambiarse a sí mismo el rol', async () => {

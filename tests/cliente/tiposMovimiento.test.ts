@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { claseTipoMovimiento, etiquetaTipoMovimiento, filtroDeTipo, signoMovimiento } from '../../src/utils/movimientos';
+import { claseTipoMovimiento, coincideBusquedaMovimiento, etiquetaTipoMovimiento, filtroDeTipo, signoMovimiento, terminosBusquedaMovimientos } from '../../src/utils/movimientos';
 
 describe('tipos de movimiento de inventario', () => {
+  it('busca por texto del producto, referencia, barras y QR sin distinguir mayúsculas ni acentos', () => {
+    const movimiento = { producto: { nombre: 'Lámina iPhone XR', referencia: 'LA-017', codigo_barras: '2000000000015' }, unidad_codigos: ['LAM000037'] };
+    for (const consulta of ['XR lamina', 'LA-017', '2000000000015', 'lam000037']) {
+      expect(coincideBusquedaMovimiento(movimiento, terminosBusquedaMovimientos(consulta))).toBe(true);
+    }
+    expect(coincideBusquedaMovimiento(movimiento, terminosBusquedaMovimientos('poco'))).toBe(false);
+  });
   it('cada tipo tiene su etiqueta en español', () => {
     expect(etiquetaTipoMovimiento('ENTRADA')).toBe('Entrada');
     expect(etiquetaTipoMovimiento('SALIDA')).toBe('Salida');

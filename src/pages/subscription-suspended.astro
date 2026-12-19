@@ -1,5 +1,6 @@
 ---
 import '../styles/global.css';
+import VistaPorRol from '../components/layout/VistaPorRol.astro';
 ---
 
 <!doctype html>
@@ -21,6 +22,7 @@ import '../styles/global.css';
     </script>
   </head>
   <body class="flex min-h-screen items-center justify-center bg-slate-50 px-4 dark:bg-slate-950">
+    <div class="fixed inset-x-0 top-0"><VistaPorRol /></div>
     <main id="ss-raiz" class="anim-subir w-full max-w-md" style="visibility:hidden">
       <div class="mb-6 flex flex-col items-center gap-3 text-center">
         <img src="/logo.png" alt="Logo Edward Accesorios" width="480" height="234" class="h-16 w-auto" />
@@ -80,6 +82,7 @@ import '../styles/global.css';
       // Evalúa la cuenta: con acceso → al sistema; sin sesión o por otro motivo → login; suspendido → se queda aquí.
       async function evaluar(): Promise<boolean> {
         const sesion = await obtenerSesionActual();
+        document.getElementById('ss-salir')!.classList.toggle('hidden', !!sesion?.vistaPorRol);
         if (!sesion) {
           window.location.href = '/login';
           return false;

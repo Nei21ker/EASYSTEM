@@ -1,5 +1,4 @@
-// Lista de promotores ya registrados en el local, para elegir uno en el cobro con precio de promotor (y en «promotor que instala»)
-// en vez de escribir sus datos. Lo que se muestra lo decide el servidor (los de ESE local); aquí solo se busca y se elige.
+// Directorio compartido de promotores para el cobro y la instalación.
 import type { Promotor } from '../types/database.types';
 
 const sinAcentos = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -35,11 +34,17 @@ interface Elementos {
 /** Conecta el botón «Elegir promotor registrado» con su panel desplegable. `cerrar()` lo esconde (al abrir o cerrar el diálogo). */
 export function montarSelectorPromotor(e: Elementos): { cerrar: () => void } {
   let promotores: Promotor[] = [];
+  let estado: 'cargando' | 'listo' | 'error' = 'cargando';
+  let solicitud = 0;
 
   function pintar() {
     const visibles = filtrarPromotores(promotores, e.buscador.value);
     e.vacio.classList.toggle('hidden', visibles.length > 0);
-    e.vacio.textContent = promotores.length === 0 ? 'Todavía no hay promotores registrados en este local. Escribe sus datos abajo y quedará registrado.' : 'Ninguno coincide con lo que escribiste.';
+    if (estado === 'cargando') e.vacio.textContent = 'Cargando promotores…';
+    else if (estado === 'error') e.vacio.textContent = 'No se pudo cargar el directorio. Cierra y vuelve a abrir la lista para reintentar.';
+    else e.vacio.textContent = promotores.length === 0
+      ? 'Todavía no hay promotores registrados. Escribe sus datos abajo y quedará registrado.'
+      : 'Ninguno coincide con lo que escribiste.';
     e.lista.innerHTML = visibles
       .map(
         (p) =>
@@ -49,17 +54,23 @@ export function montarSelectorPromotor(e: Elementos): { cerrar: () => void } {
   }
 
   async function abrir() {
+    const consulta = ++solicitud;
     e.panel.classList.remove('hidden');
     e.buscador.value = '';
+    promotores = [];
+    estado = 'cargando';
     pintar();
     try {
-      promotores = await e.cargar();
+      const registrados = await e.cargar();
+      if (consulta !== solicitud) return;
+      promotores = registrados;
+      estado = 'listo';
     } catch {
-      // Sin conexión o sin permiso: se escriben a mano
-      promotores = [];
+      if (consulta !== solicitud) return;
+      estado = 'error';
     }
     pintar();
-    e.buscador.focus();
+    if (!e.panel.classList.contains('hidden')) e.buscador.focus();
   }
 
   const cerrar = () => e.panel.classList.add('hidden');

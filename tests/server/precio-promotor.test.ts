@@ -415,6 +415,17 @@ describe('precio del local (modo "local"): la tienda cambia el precio, sin promo
     expect(v.items[0]).toMatchObject({ precio_unitario: 9, precio_lista: 12, precio_tipo: 'local' });
   });
 
+  it('utility aplica un descuento sin contraseña en su local y queda registrado como quien lo autorizó', async () => {
+    const usuario = await crearUsuarioDePrueba(env, { rol: 'utility', localId: accesorios, nombre: 'Utilitario de caja' });
+    const sesion = await sesionDe(usuario);
+    const datos = { modo: 'local' as const, local_id: accesorios, lineas: [{ producto_id: PRODUCTO, precio: 9 }] };
+    await rechazo(autorizarPrecio(env, sesion, { ...datos, local_id: vidrios }), 403);
+    const { token } = await autorizarPrecio(env, sesion, datos);
+    const registrada = await guardarVenta(env, sesion, ventaLocal(token, 9));
+    expect(registrada).toMatchObject({ total: 9, precio_autorizado_nombre: 'Utilitario de caja', items: [{ precio_unitario: 9, precio_lista: 12 }] });
+    await rechazo(autorizarPrecio(env, sV, { ...datos, email: usuario.email, clave: usuario.clave }), 403);
+  });
+
   it('el cliente no puede marcar por su cuenta una línea como "local" para evitar la comisión: sale marcada solo lo que dice la autorización', async () => {
     const { token } = await autorizarPrecio(env, sV, pedido(encargadoAcc)); // precio de promotor
     const v = await guardarVenta(env, sV, venta({ promotor: PROMOTOR, autorizacion_precio: token, items: [{ producto_id: PRODUCTO, nombre: 'Control A/C Samsung', codigo_barras: '2000000000015', cantidad: 1, precio_unitario: 15, precio_tipo: 'local' }] }));

@@ -8,42 +8,47 @@
 //    todo lo que ven está limitado a ese local (además lo exige la base de datos).
 ---
 
-<div id="ls-raiz" class="relative order-3 hidden w-full min-w-0 items-center gap-2 text-xs text-slate-500 sm:order-1 sm:ml-auto sm:mr-3 sm:w-auto sm:gap-1.5 dark:text-slate-400">
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-300" aria-hidden="true">
-    <path d="M3 9l1-5h16l1 5M3 9v11h18V9M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0M9 20v-6h6v6" stroke-linecap="round" stroke-linejoin="round" />
-  </svg>
-  <span class="sr-only">Local</span>
+<div id="ls-raiz" class="sticky top-0 z-30 w-full border-b border-brand-800/30 bg-brand-700 text-white shadow-sm print:hidden">
   <button
     id="ls-boton"
     type="button"
-    aria-haspopup="listbox"
     aria-expanded="false"
     aria-controls="ls-lista"
-    class="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-left text-sm font-semibold text-slate-700 shadow-sm transition hover:border-brand-300 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 disabled:cursor-not-allowed disabled:bg-slate-50 sm:max-w-[13rem] sm:flex-none sm:px-2 sm:py-1.5 sm:text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-brand-500 dark:disabled:bg-slate-800/60"
+    aria-labelledby="ls-etiqueta ls-texto"
+    disabled
+    class="flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left transition hover:bg-brand-800 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white disabled:hover:bg-transparent sm:px-6"
   >
-    <span id="ls-texto" class="min-w-0 flex-1 truncate">Local</span>
-    <svg id="ls-flecha" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4 shrink-0 text-slate-400 transition-transform dark:text-slate-500" aria-hidden="true">
-      <path fill-rule="evenodd" d="M5.22 7.22a.75.75 0 0 1 1.06 0L10 10.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 8.28a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd"></path>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="size-5 shrink-0" aria-hidden="true">
+      <path d="M3 9l1-5h16l1 5M3 9v11h18V9M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0M9 20v-6h6v6" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+    <span class="min-w-0 flex-1">
+      <span id="ls-etiqueta" class="block text-[11px] font-medium leading-4 text-white/85">Local activo</span>
+      <span id="ls-texto" class="block break-words text-sm font-bold leading-5 sm:text-base">Cargando local…</span>
+    </span>
+    <span id="ls-cambiar" class="hidden shrink-0 text-xs font-medium text-white/85">Cambiar local</span>
+    <svg id="ls-flecha" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="hidden size-5 shrink-0 transition-transform" aria-hidden="true">
+      <path fill-rule="evenodd" d="M5.22 7.22a.75.75 0 0 1 1.06 0L10 10.94l3.72-3.72a.75.75 0 0 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0l-4.25-4.25a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd" />
     </svg>
   </button>
   <ul
     id="ls-lista"
     role="listbox"
     aria-label="Elegir local"
-    class="absolute right-0 top-full z-50 mt-1.5 hidden max-h-[min(22rem,70dvh)] w-full overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl ring-1 ring-slate-900/5 sm:w-64 dark:border-slate-700 dark:bg-slate-800 dark:ring-white/5"
-  >
-  </ul>
+    class="absolute inset-x-3 top-full mt-1.5 hidden max-h-[min(24rem,60dvh)] overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl ring-1 ring-slate-900/5 sm:inset-x-auto sm:left-6 sm:w-[22rem] dark:border-slate-700 dark:bg-slate-800 dark:ring-white/5"
+  ></ul>
 </div>
 
 <script>
   import { $contextoLocal } from '../../stores/local';
   import { cambiarLocalActivo, obtenerContextoLocal } from '../../lib/inventoryService';
   import { ALCANCE_TODOS, localVigente } from '../../lib/constantes-locales';
-  import { veTodosLosLocales } from '../../lib/auth';
+  import { puedeElegirLocal, veTodosLosLocales } from '../../lib/auth';
 
   const raiz = document.getElementById('ls-raiz') as HTMLElement;
   const boton = document.getElementById('ls-boton') as HTMLButtonElement;
   const texto = document.getElementById('ls-texto') as HTMLElement;
+  const etiqueta = document.getElementById('ls-etiqueta') as HTMLElement;
+  const cambiar = document.getElementById('ls-cambiar') as HTMLElement;
   const flecha = document.getElementById('ls-flecha') as unknown as SVGElement;
   const lista = document.getElementById('ls-lista') as HTMLUListElement;
 
@@ -86,12 +91,11 @@
   function pintar() {
     const contexto = $contextoLocal.get();
     if (!contexto) return;
-    if (contexto.sesion.rol === 'contador') return; // la nómina tiene su propio filtro por local
-    const esAdmin = veTodosLosLocales(contexto.sesion.rol);
+    const puedeCambiar = puedeElegirLocal(contexto.sesion.rol, contexto.sesion.local_id);
     // El administrador entra a cualquier local (aunque esté suspendido); el gerente y el supervisor solo a los vigentes
     const puedeEntrar = (l: (typeof contexto.locales)[number]) => contexto.sesion.rol === 'administrador' || localVigente(l);
 
-    if (esAdmin) {
+    if (puedeCambiar) {
       const actual = contexto.alcance ?? ALCANCE_TODOS;
       const locales = contexto.locales.map((l) => ({ valor: l.id, nombre: l.nombre + (localVigente(l) ? '' : ' (suspendido)'), habilitada: puedeEntrar(l), sede: (l.sede ?? '').trim() }));
       // Con más de una sede (p. ej. Cosmos y Barquicenter) la lista se separa por sede, con su rótulo; la primera sede que aparece va primero
@@ -102,23 +106,30 @@
       const rotulo = (sede: string) =>
         '<li role="presentation" class="px-3 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">' + escapar(sede || 'Otros') + '</li>';
       const todos = { valor: ALCANCE_TODOS as string, nombre: 'Todos los locales', habilitada: true };
+      const mostrarTodos = veTodosLosLocales(contexto.sesion.rol, contexto.sesion.local_id);
+      const opciones = mostrarTodos ? [todos, ...locales] : locales;
       lista.innerHTML = agrupar
-        ? opcion(todos) + sedes.map((sede) => rotulo(sede) + locales.filter((l) => l.sede === sede).map(opcion).join('')).join('')
-        : [todos, ...locales].map(opcion).join('');
-      const elegido = [todos, ...locales].find((o) => o.valor === actual);
-      const sedeElegida = agrupar ? (locales.find((l) => l.valor === actual)?.sede ?? '') : '';
-      texto.textContent = elegido ? (sedeElegida ? sedeElegida + ' · ' : '') + elegido.nombre : 'Todos los locales';
+        ? (mostrarTodos ? opcion(todos) : '') + sedes.map((sede) => rotulo(sede) + locales.filter((l) => l.sede === sede).map(opcion).join('')).join('')
+        : opciones.map(opcion).join('');
+      const elegido = opciones.find((o) => o.valor === actual);
+      const sedeElegida = locales.find((l) => l.valor === actual)?.sede;
+      texto.textContent = elegido ? (sedeElegida ? sedeElegida + ' · ' : '') + elegido.nombre : 'Sin local disponible';
+      etiqueta.textContent = actual === ALCANCE_TODOS ? 'Vista actual' : 'Local activo';
       boton.disabled = false;
-      boton.title = 'Filtra todo el sistema por local';
+      boton.setAttribute('aria-haspopup', 'listbox');
+      boton.setAttribute('aria-describedby', 'ls-cambiar');
+      cambiar.classList.add('sm:block');
+      flecha.classList.remove('hidden');
     } else {
       lista.innerHTML = '';
-      texto.textContent = contexto.local?.nombre ?? 'Sin local asignado';
-      boton.disabled = true;
-      boton.title = 'Tu local asignado (solo el administrador o el gerente pueden cambiar de local)';
-      flecha.classList.add('hidden');
+      const local = contexto.local;
+      if (contexto.sesion.rol === 'contador') {
+        etiqueta.textContent = 'Vista actual';
+        texto.textContent = location.pathname.replace(/\/$/, '') === '/cuadre' ? 'Cuadre por local' : 'Nómina · Todos los locales';
+      } else {
+        texto.textContent = local ? [local.sede?.trim(), local.nombre].filter(Boolean).join(' · ') : 'Sin local asignado';
+      }
     }
-    raiz.classList.remove('hidden');
-    raiz.classList.add('flex');
   }
 
   boton.addEventListener('click', () => (abierta() ? cerrar() : abrir()));
@@ -159,5 +170,7 @@
     if (abierta() && destino && !raiz.contains(destino)) cerrar();
   });
 
-  obtenerContextoLocal().then(pintar);
+  obtenerContextoLocal().then(pintar).catch(() => {
+    texto.textContent = 'Local no disponible';
+  });
 </script>

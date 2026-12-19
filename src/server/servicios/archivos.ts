@@ -3,7 +3,7 @@
 //   · FOTOS_PRIVADAS: comprobantes de nómina, capturas del pago móvil de las ventas y fotos de cuadre de caja. NUNCA públicas: cada lectura/escritura pasa por
 //     las mismas reglas de acceso que los datos a los que respaldan (comprobante_accesible, cuadre_foto_accesible,
 //     cuadre_foto_editable de Postgres).
-import { alcanceDe, alcanceNomina, esGerencia, esGlobal, localAccesible, type Sesion } from '../authz';
+import { alcanceCuadre, alcanceDe, alcanceNomina, esGerencia, esGlobal, localAccesible, type Sesion } from '../authz';
 import type { Entorno } from '../entorno';
 import { ErrorApi } from '../errores';
 
@@ -105,7 +105,7 @@ async function autorizarRuta(env: Entorno, sesion: Sesion, ruta: string, accion:
   if (cuadre) {
     const [, localId, fecha] = cuadre;
     if (!fechaReal(fecha)) throw new ErrorApi(400, 'La ruta del archivo no es válida.', 'ruta_invalida');
-    if (!esGerencia(sesion.rol) || !(await localAccesible(env, sesion, localId))) throw sinPermiso();
+    await alcanceCuadre(env, sesion, localId);
     if (accion === 'escribir' && !esGlobal(sesion.rol)) {
       const fila = await env.DB.prepare('SELECT estado FROM cuadres_caja WHERE local_id = ? AND fecha = ?').bind(localId, fecha).first<{ estado: string }>();
       if (fila?.estado === 'CERRADO') throw sinPermiso('Este cuadre ya está cerrado y no se puede modificar.');
@@ -146,7 +146,7 @@ export async function leerArchivoPrivado(env: Entorno, sesion: Sesion, ruta: str
   const objeto = await env.FOTOS_PRIVADAS.get(ruta);
   if (!objeto) throw new ErrorApi(404, 'El archivo no existe.', 'no_existe');
   return new Response(objeto.body, {
-    headers: { 'content-type': objeto.httpMetadata?.contentType ?? 'image/jpeg', 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff' },
+    headers: { 'content-type': objeto.httpMetadata?.contentType ?? 'image/jpeg', 'cache-control': 'private, no-cache', vary: 'Cookie', 'x-content-type-options': 'nosniff' },
   });
 }
 

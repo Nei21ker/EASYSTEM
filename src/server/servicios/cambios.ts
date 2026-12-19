@@ -51,9 +51,10 @@ export async function versionesVisibles(env: Entorno, sesion: Sesion): Promise<V
       if (TABLAS_LOCAL.includes(f.tabla)) return permitido(alcanceNegocio, f.tabla, f.local_id, TABLAS_LOCAL);
       if (f.tabla === TABLA_INVERSIONES) return esGlobal(sesion.rol) && permitido(alcanceNegocio, f.tabla, f.local_id, [TABLA_INVERSIONES]);
       if (f.tabla === TABLA_PROVEEDORES) return esGlobal(sesion.rol) && alcanceNegocio !== null && f.local_id === '';
+      if (f.tabla === 'deudas_proveedores') return esGerencia(sesion.rol) && permitido(alcanceNegocio, f.tabla, f.local_id, ['deudas_proveedores']);
       if (f.tabla === TABLA_PROMOTORES) return (alcanceNegocio !== null || alcanceNom !== null) && f.local_id === '';
       if (f.tabla === TABLA_PENDIENTES) return permitido(alcanceNegocio, f.tabla, f.local_id, [TABLA_PENDIENTES]) || permitido(alcanceNom, f.tabla, f.local_id, [TABLA_PENDIENTES]);
-      if (TABLAS_CUADRE.includes(f.tabla)) return esGerencia(sesion.rol) && permitido(alcanceNegocio, f.tabla, f.local_id, TABLAS_CUADRE);
+      if (TABLAS_CUADRE.includes(f.tabla)) return permitido(sesion.rol === 'contador' ? alcanceNom : alcanceNegocio, f.tabla, f.local_id, TABLAS_CUADRE);
       if (TABLAS_NOMINA.includes(f.tabla)) {
         // `empleados` también se crea con local; `nominas` y `nomina_reventas` igual
         return permitido(alcanceNom, f.tabla, f.local_id, TABLAS_NOMINA);

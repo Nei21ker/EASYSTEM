@@ -10,7 +10,8 @@ const esquemaLocal = z.object({
   sede: z.string().max(100).nullable().optional(),
   direccion: z.string().max(200).nullable().optional(),
   telefono: z.string().max(60).nullable().optional(),
+  cashea_habilitado: z.boolean().optional(),
 });
 
-/** Edita nombre, tipo, sede, dirección y teléfono de un local (solo administrador). */
+/** Edita los datos y la configuración de cobro de un local (solo administrador). */
 export const PATCH = conSesion(async ({ env, sesion, request, params }) => actualizarLocal(env, sesion, params.localId as string, await leerJson(request, esquemaLocal)));

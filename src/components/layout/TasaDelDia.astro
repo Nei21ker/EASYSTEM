@@ -1,9 +1,8 @@
 ---
 // Tasa del dólar del día (Bs por $). Se pide de forma OBLIGATORIA la primera vez que
 // alguien entra cada día: la ventana no se puede cerrar hasta registrar la tasa
-// (muestra la anterior para confirmarla o cambiarla). Cualquier usuario puede
-// hacerlo, así nadie queda bloqueado esperando al administrador. Después se puede
-// corregir desde el botón de la tasa en el encabezado (evento "easystem:abrir-tasa").
+// cuando aún no hay una cotización para hoy. La tasa oficial se puede consultar
+// desde el encabezado y el ingreso manual sirve de respaldo provisional.
 const claseCampo =
   'w-full rounded-lg border border-slate-200 bg-white px-3 py-3 text-lg font-semibold tabular-nums text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white';
 ---
@@ -56,10 +55,11 @@ const claseCampo =
 
 <script>
   import * as inventoryService from '../../lib/inventoryService';
-  import { obtenerSesionActual } from '../../lib/auth';
+  import { esGlobal, obtenerSesionActual } from '../../lib/auth';
   import { tasaActual } from '../../stores/tasa';
   import { alCambiarDatos } from '../../lib/realtime';
   import { convertirABs, formatearBolivares, formatearFecha, parsearTasa } from '../../utils/format';
+  import { CODIGO_TASA_CONFIRMADA, tasaProtegida } from '../../utils/tasaBcv';
   import type { TasaCambio } from '../../types/database.types';
 
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -78,22 +78,30 @@ const claseCampo =
   const CAMBIO_SOSPECHOSO = 0.25;
 
   let obligatoria = false;
+  let soloConsulta = false;
+  let puedeCorregir = false;
   let referencia: TasaCambio | null = null;
+  let referenciaActual: TasaCambio | null = null;
   let valorAvisado: number | null = null;
 
   const texto = (n: number) => n.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 
-  function abrir(modoObligatorio: boolean, ultima: TasaCambio | null) {
-    if (dialogo.open) return;
+  function abrir(modoObligatorio: boolean, ultima: TasaCambio | null, confirmada = false) {
+    if (dialogo.open && !confirmada) return;
     obligatoria = modoObligatorio;
+    soloConsulta = confirmada && !puedeCorregir;
     referencia = ultima;
     valorAvisado = null;
     aviso.classList.add('hidden');
     error.classList.add('hidden');
     cancelar.classList.toggle('hidden', modoObligatorio);
-    subtitulo.textContent = modoObligatorio
+    cancelar.textContent = soloConsulta ? 'Cerrar' : 'Cancelar';
+    campo.readOnly = soloConsulta;
+    guardar.classList.toggle('hidden', soloConsulta);
+    const origen = ultima?.correccion_manual === 1 ? 'Tasa de hoy corregida manualmente.' : 'Tasa de hoy confirmada automáticamente por el BCV.';
+    subtitulo.textContent = confirmada ? `${origen}${puedeCorregir ? ' Puedes corregir la tasa de hoy.' : ''}` : modoObligatorio
       ? 'Antes de continuar, registra a cuántos bolívares equivale 1 dólar hoy.'
-      : 'Corrige la tasa si cambió durante el día. Los precios en Bs. se recalculan al instante.';
+      : 'Puedes registrar una tasa provisional mientras se confirma la del BCV.';
 
     campo.value = ultima ? texto(ultima.tasa) : '';
     anterior.classList.toggle('hidden', !ultima);
@@ -104,9 +112,12 @@ const claseCampo =
         : `Tasa actual: ${formatearBolivares(ultima.tasa)} (${formatearFecha(ultima.created_at)}${quien}).`;
     }
     actualizarEjemplo();
-    dialogo.showModal();
-    campo.focus();
-    campo.select();
+    if (!dialogo.open) dialogo.showModal();
+    if (soloConsulta) cancelar.focus();
+    else {
+      campo.focus();
+      campo.select();
+    }
   }
 
   function actualizarEjemplo() {
@@ -133,6 +144,7 @@ const claseCampo =
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (soloConsulta) return;
     const tasa = parsearTasa(campo.value);
     if (tasa === null) {
       error.textContent = 'Escribe una tasa válida mayor a 0 (por ejemplo 36,50).';
@@ -154,10 +166,22 @@ const claseCampo =
     guardar.textContent = 'Guardando...';
     try {
       const sesion = await obtenerSesionActual();
-      const guardada = await inventoryService.registrarTasa(tasa, sesion?.nombre);
+      const guardada = await inventoryService.registrarTasa(tasa, sesion?.nombre, hoyConfirmada && puedeCorregir);
+      referenciaActual = guardada;
+      hoyConfirmada = tasaProtegida(guardada);
       tasaActual.set(guardada.tasa);
       dialogo.close();
     } catch (err) {
+      if (err && typeof err === 'object' && 'codigo' in err && err.codigo === CODIGO_TASA_CONFIRMADA) {
+        const estado = await inventoryService.obtenerTasaVigente().catch(() => null);
+        if (estado) {
+          mostrarTasa(estado.hoy, estado.ultima);
+          if (hoyConfirmada && !puedeCorregir) {
+            abrir(false, estado.hoy, true);
+            return;
+          }
+        }
+      }
       error.textContent = err instanceof Error ? err.message : 'No se pudo guardar la tasa.';
       error.classList.remove('hidden');
     } finally {
@@ -167,27 +191,35 @@ const claseCampo =
   });
 
   // Botón de la tasa en el encabezado
-  window.addEventListener('easystem:abrir-tasa', () => abrir(false, referenciaActual));
+  let hoyConfirmada = false;
+  window.addEventListener('easystem:abrir-tasa', () => abrir(false, referenciaActual, hoyConfirmada));
 
-  let referenciaActual: TasaCambio | null = null;
+  function mostrarTasa(hoy: TasaCambio | null, ultima: TasaCambio | null) {
+    referenciaActual = ultima;
+    hoyConfirmada = tasaProtegida(hoy);
+    if (hoy) tasaActual.set(hoy.tasa);
+  }
 
   // Arranque: ¿ya hay tasa de hoy? Si no, ventana obligatoria.
   obtenerSesionActual().then(async (sesion) => {
     // El contador (solo nómina) y el técnico (solo servicio técnico) no manejan la tasa del dólar del negocio
     if (!sesion || sesion.rol === 'contador' || sesion.rol === 'tecnico') return;
+    puedeCorregir = esGlobal(sesion.rol);
     // Otro dispositivo registró la tasa: se actualiza aquí; si esta ventana era obligatoria, ya no hace falta
     alCambiarDatos(['tasas_cambio'], async () => {
       const { hoy, ultima } = await inventoryService.obtenerTasaVigente();
-      referenciaActual = ultima;
+      mostrarTasa(hoy, ultima);
       if (!hoy) return;
-      tasaActual.set(hoy.tasa);
       if (dialogo.open && obligatoria) dialogo.close();
+      else if (dialogo.open && hoyConfirmada && !puedeCorregir) abrir(false, hoy, true);
     });
     try {
       const { hoy, ultima } = await inventoryService.obtenerTasaVigente();
-      referenciaActual = ultima;
-      if (hoy) {
-        tasaActual.set(hoy.tasa);
+      mostrarTasa(hoy, ultima);
+      if (hoy || sesion.vistaPorRol) return;
+      if ((!navigator.onLine || inventoryService.obtenerEstadoConexion().baseDatosIndisponible) &&
+          ultima && window.location.pathname.replace(/\/$/, '') === '/ventas') {
+        tasaActual.set(ultima.tasa);
       } else {
         abrir(true, ultima);
       }
@@ -197,9 +229,4 @@ const claseCampo =
     }
   });
 
-  tasaActual.listen(async () => {
-    // Mantiene "tasa actual" al día para la ventana de corrección
-    const { ultima } = await inventoryService.obtenerTasaVigente().catch(() => ({ ultima: null }));
-    if (ultima) referenciaActual = ultima;
-  });
 </script>

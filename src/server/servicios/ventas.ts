@@ -5,19 +5,26 @@
 // El folio sale de la tabla `contadores` DENTRO del mismo lote que inserta la fila (no se repite ni con ventas simultáneas).
 import { alcanceDe, condicionAlcance, esAdministrador, esGerencia, esGlobal, localAccesible, type Sesion } from '../authz';
 import { mensajeSinPrecio } from '../../utils/cargaInicial';
+import { normalizarCodigoUnidad } from '../../utils/codigos';
 import { sentenciasCambio } from '../cambios';
 import type { Entorno } from '../entorno';
 import { ErrorApi } from '../errores';
-import { limiteSeguro, nuevoId, redondear2 } from '../util';
+import { limiteSeguro, nuevoId, redondear2, sentenciaContador } from '../util';
 import { esRutaPagoMovilDeLocal } from './archivos';
 import { normalizarCedula, separarNombre } from './clientes';
 import { verificarCodigoManual, verificarPrecioPromotor, type PrecioPromotorVerificado } from './autorizaciones';
 import { marcas, registrarMovimientos, tramos, type EntradaMovimiento } from './movimientos';
 import { sentenciasBorrarComisiones, sentenciasComisionPromotor } from './pendientes';
-import { descripcionInstalacionPromotor, instalacionDelPromotor, limpiarInstalacion } from '../../utils/instalacion';
+import { descripcionInstalacionPromotor, instalacionDelPromotor, limpiarInstalacion, totalDeItems } from '../../utils/instalacion';
 import { normalizarPromotor } from '../../utils/promotor';
 import { CLIENTE_SIN_DATOS, clienteVacio } from '../../utils/clienteSinDatos';
-import { esMetodoBolivares, redondeoValido } from '../../utils/pagos';
+import { esMetodoBolivares, METODOS_REEMBOLSO, redondeoValido } from '../../utils/pagos';
+import { leerCashea, prepararCashea } from '../../utils/cashea';
+import { validarPagosCobro } from '../../utils/servicioTecnico';
+import { prepararItemsDevueltos } from '../../utils/devoluciones';
+import { conservaUnidadesEnEspera, leerItemsPendiente } from '../../utils/pendienteItems';
+import { tienePrecioEnBs, usdDesdeBs } from '../../utils/precioBs';
+import { repartirPiezas, validarOrigenesCashea } from './casheaLocales';
 import type { Devolucion, MetodoPago, NuevaDevolucion, NuevaVenta, Venta, VentaItem } from '../../types/database.types';
 
 const METODOS = ['BS_PAGO_MOVIL', 'BS_PUNTO_VENTA', 'BS_EFECTIVO', 'USD_EFECTIVO', 'BINANCE_USDT', 'MIXTO'];
@@ -28,6 +35,7 @@ const analizar = <T>(texto: unknown): T | null => (typeof texto === 'string' ? (
 function aVenta(f: Record<string, unknown>): Venta {
   return {
     ...(f as unknown as Venta),
+    cashea: leerCashea(f),
     items: analizar(f.items) ?? [],
     pagos: analizar(f.pagos),
     vuelto: analizar(f.vuelto),
@@ -46,6 +54,23 @@ function aVenta(f: Record<string, unknown>): Venta {
     precio_autorizado_por: (f.precio_autorizado_por as string | null) ?? null,
     precio_autorizado_nombre: (f.precio_autorizado_nombre as string | null) ?? null,
   };
+}
+
+function pagosCashea(datos: Pick<NuevaVenta, 'pagos' | 'vuelto' | 'tasa_cambio'>, importe: number): number | null {
+  const pagos = datos.pagos ?? [];
+  const resultado = validarPagosCobro({ pagos, vuelto: datos.vuelto ?? null, tasa: datos.tasa_cambio ?? 0, total: importe });
+  const tasa = datos.tasa_cambio ?? 0;
+  const neto = redondear2(pagos.reduce((suma, p) => suma + p.monto_usd, 0) - (datos.vuelto?.monto_usd ?? 0));
+  const montoEnBsValido = (usd: number, bs: number | null | undefined): boolean =>
+    tasa > 0 && bs != null && Math.abs(redondear2(bs / tasa) - usd) <= 0.01001;
+  if ('error' in resultado || neto !== importe || new Set(pagos.map((p) => p.metodo)).size !== pagos.length ||
+      pagos.some((p) => esMetodoBolivares(p.metodo) && !montoEnBsValido(p.monto_usd, p.monto_bs_debido ?? p.monto_bs)) ||
+      (datos.vuelto && (esMetodoBolivares(datos.vuelto.metodo)
+        ? !montoEnBsValido(datos.vuelto.monto_usd, datos.vuelto.monto_bs)
+        : datos.vuelto.monto_bs != null))) {
+    throw new ErrorApi(400, 'Los pagos de Cashea deben coincidir con el importe cobrado en caja.', 'cashea_pago_invalido');
+  }
+  return resultado.totalBs;
 }
 
 function aDevolucion(f: Record<string, unknown>): Devolucion {
@@ -101,27 +126,34 @@ const hayAlza = (items: VentaItem[]): boolean => items.some((i) => i.precio_list
 async function aplicarPrecioPromotor(env: Entorno, sesion: Sesion, datos: NuevaVenta): Promise<PrecioPromotorDeVenta> {
   const ids = [...new Set(datos.items.map((i) => i.producto_id))];
   const precios = new Map<string, number>();
+  const tasa = datos.tasa_cambio ?? 0;
+  const tasaRegistrada = datos.operacion_pos && tasa > 0
+    ? await env.DB.prepare('SELECT 1 AS existe FROM tasas_cambio WHERE tasa = ? LIMIT 1').bind(tasa).first('existe')
+    : null;
   for (const grupo of tramos(ids)) {
     const filas = await env.DB
-      .prepare(`SELECT id, precio_venta FROM productos WHERE id IN (${marcas(grupo.length)})`)
+      .prepare(`SELECT id, precio_venta, moneda_precio, precio_bs FROM productos WHERE id IN (${marcas(grupo.length)})`)
       .bind(...grupo)
-      .all<{ id: string; precio_venta: number }>();
-    for (const f of filas.results) precios.set(f.id, f.precio_venta);
+      .all<{ id: string; precio_venta: number; moneda_precio: 'BS' | 'USD'; precio_bs: number | null }>();
+    for (const f of filas.results) {
+      // Un precio fijo conserva su equivalente del día de la venta aunque la tasa cambie durante el corte.
+      precios.set(f.id, tasaRegistrada && tienePrecioEnBs(f) ? usdDesdeBs(f.precio_bs!, tasa) : f.precio_venta);
+    }
   }
 
   // Nada se vende sin precio: un producto con precio de catálogo 0 todavía se está cargando
   const sinPrecio = [...new Set(datos.items.filter((i) => (precios.get(i.producto_id) ?? 1) <= 0).map((i) => i.nombre))];
   if (sinPrecio.length > 0) throw new ErrorApi(400, mensajeSinPrecio(sinPrecio), 'sin_precio');
 
-  const desviadas: [string, number][] = [];
+  const desviadas: [string, number, number][] = [];
   let hayDescuento = false;
   const items = datos.items.map((item): VentaItem => {
     const lista = precios.get(item.producto_id);
     if (lista === undefined) return item;
-    const { precio_lista: _ignorado, precio_tipo: _tipo, comision_unidad: _comision, ...limpio } = item;
-    if (Math.abs(item.precio_unitario - lista) <= 0.005) return limpio;
+    const { precio_lista: _ignorado, precio_tipo: _tipo, precio_local: baseSolicitada, comision_unidad: _comision, ...limpio } = item;
+    if (Math.abs(item.precio_unitario - lista) <= 0.005 && (baseSolicitada === undefined || Math.abs(baseSolicitada - lista) <= 0.005)) return limpio;
     // Más caro (precio de promotor) o más barato (descuento) que el catálogo: exige la autorización firmada de un supervisor
-    desviadas.push([item.producto_id, item.precio_unitario]);
+    desviadas.push([item.producto_id, item.precio_unitario, lista]);
     if (item.precio_unitario < lista - 0.005) hayDescuento = true;
     return { ...limpio, precio_lista: lista };
   });
@@ -147,6 +179,16 @@ async function aplicarPrecioPromotor(env: Entorno, sesion: Sesion, datos: NuevaV
   if (promotor.modo === 'local') {
     // Precio del local: la tienda cambió el precio (más caro o con descuento) por su cuenta: sin promotor y sin comisión
     return { items: items.map((i) => (i.precio_lista === undefined ? i : { ...i, precio_tipo: 'local' as const })), comision: 0, promotor };
+  }
+  if (promotor.modo === 'mixto') {
+    const marcados = items.map((item): VentaItem => {
+      if (item.precio_lista === undefined) return item;
+      const base = promotor.preciosLocales.get(item.producto_id);
+      if (base === undefined) throw new ErrorApi(400, 'El precio del local no está autorizado.', 'precio_no_autorizado');
+      return { ...item, precio_local: base, ...(item.precio_unitario <= base ? { precio_tipo: 'local' as const } : {}) };
+    });
+    const comision = redondear2(marcados.reduce((suma, item) => suma + (item.precio_local === undefined ? 0 : (item.precio_unitario - item.precio_local) * item.cantidad), 0));
+    return { items: marcados, comision, promotor };
   }
   // La comisión es solo de las líneas más caras que el catálogo; un descuento no la reduce
   const comision = redondear2(items.reduce((s, i) => s + (i.precio_lista === undefined || i.precio_unitario <= i.precio_lista ? 0 : i.cantidad * (i.precio_unitario - i.precio_lista)), 0));
@@ -191,8 +233,8 @@ function descripcionComision(items: VentaItem[]): string {
   const resumir = (lineas: string[]) => lineas.slice(0, 3).join('; ') + (lineas.length > 3 ? '; y ' + (lineas.length - 3) + ' más' : '');
   const partes: string[] = [];
   const alzas = items
-    .filter((i) => i.precio_tipo !== 'divisas' && i.precio_lista !== undefined && i.precio_unitario > i.precio_lista)
-    .map((i) => i.cantidad + ' × ' + i.nombre + ' ($' + i.precio_unitario + ' cobrado, lista $' + i.precio_lista + ')');
+    .filter((i) => i.precio_tipo !== 'divisas' && i.precio_tipo !== 'local' && i.precio_lista !== undefined && i.precio_unitario > (i.precio_local ?? i.precio_lista))
+    .map((i) => i.cantidad + ' × ' + i.nombre + ' ($' + i.precio_unitario + ' cobrado, precio del local $' + (i.precio_local ?? i.precio_lista) + ')');
   if (alzas.length > 0) partes.push('Comisión por venta con precio de promotor: ' + resumir(alzas));
   const divisas = items
     .filter((i) => i.precio_tipo === 'divisas' && i.comision_unidad !== undefined)
@@ -218,11 +260,48 @@ function descripcionPendiente(items: VentaItem[], comisionPrecio: number, instal
 export async function guardarVenta(env: Entorno, sesion: Sesion, datos: NuevaVenta): Promise<Venta> {
   if (!(await localAccesible(env, sesion, datos.local_id))) throw new ErrorApi(403, 'No tienes acceso a ese local.', 'sin_permiso');
 
-  // Cobro rápido del Local Vidrios: sin ningún dato del cliente la venta se guarda como «sin datos» (en los demás locales siguen siendo obligatorios).
+  const operacion = datos.operacion_pos;
+  const db = env.DB;
+  const id = operacion?.id ?? nuevoId();
+  const ordenCashea = datos.cashea?.orden.trim().toUpperCase();
+  const recuperarVenta = async (): Promise<Venta | null> => {
+    const fila = await db.prepare('SELECT local_id, vendedor_id FROM operaciones_venta_pos WHERE id = ?')
+      .bind(id).first<{ local_id: string; vendedor_id: string }>();
+    if (!fila) return null;
+    if (fila.local_id !== datos.local_id || fila.vendedor_id !== sesion.userId) {
+      throw new ErrorApi(409, 'La operación pertenece a otra caja.', 'operacion_duplicada');
+    }
+    const venta = await db.prepare('SELECT * FROM ventas WHERE id = ?').bind(id).first<Record<string, unknown>>();
+    if (!venta) throw new ErrorApi(409, 'Esta venta ya se sincronizó y fue eliminada del historial.', 'venta_eliminada');
+    const guardada = aVenta(venta);
+    if (guardada.cashea?.orden !== ordenCashea ||
+      (datos.cashea && (guardada.cashea?.inicial_usd !== datos.cashea.inicial_usd || guardada.total !== datos.total))) {
+      throw new ErrorApi(409, 'Esta operación ya se registró con otros datos. Verifica el historial antes de volver a cobrar.', 'operacion_duplicada');
+    }
+    return guardada;
+  };
+  if (operacion) {
+    if (operacion.vendedor_id !== sesion.userId) throw new ErrorApi(403, 'Para sincronizar, ingresa con el usuario que registró la venta.', 'sin_permiso');
+    const anterior = await recuperarVenta();
+    if (anterior) return anterior;
+    if ((datos.espera_id && !datos.cashea) || datos.items.some((i) => i.danados || i.codigos_manuales?.length || i.instalacion_por === 'PROMOTOR')) {
+      throw new ErrorApi(400, 'Esta venta requiere el flujo de cobro con conexión.', 'venta_requiere_conexion');
+    }
+  }
+  if (datos.cashea && !operacion) {
+    throw new ErrorApi(400, 'Registra la orden de Cashea desde Nueva venta con conexión.', 'venta_requiere_conexion');
+  }
+  if (datos.cashea) {
+    const usada = await db.prepare('SELECT 1 FROM cashea_ordenes WHERE orden = ?').bind(ordenCashea!).first();
+    if (usada) {
+      const confirmada = await recuperarVenta();
+      if (confirmada) return confirmada;
+      throw new ErrorApi(409, 'Esta orden de Cashea ya se registró. Búscala en Ventas realizadas.', 'cashea_orden_duplicada');
+    }
+  }
+
   // Si se escribió algo, aunque sea una parte, se valida completo como siempre.
-  const pidioSinDatos = clienteVacio({ cedula: datos.cliente_cedula, nombre: datos.cliente_nombre, telefono: datos.cliente_telefono });
-  const sinDatos = pidioSinDatos && (await env.DB.prepare('SELECT tipo FROM locales WHERE id = ?').bind(datos.local_id).first<{ tipo: string }>())?.tipo === 'vidrios';
-  if (pidioSinDatos && !sinDatos) throw new ErrorApi(400, 'Faltan datos del cliente (cédula, nombre y teléfono).', 'datos_invalidos');
+  const sinDatos = clienteVacio({ cedula: datos.cliente_cedula, nombre: datos.cliente_nombre, apellido: datos.cliente_apellido, telefono: datos.cliente_telefono });
   const cedula = sinDatos ? CLIENTE_SIN_DATOS.cedula : normalizarCedula(datos.cliente_cedula ?? '');
   const nombre = sinDatos ? CLIENTE_SIN_DATOS.nombre : (datos.cliente_nombre ?? '').trim().replace(/\s+/g, ' ');
   const telefono = sinDatos ? CLIENTE_SIN_DATOS.telefono : datos.cliente_telefono?.trim() ?? '';
@@ -239,18 +318,42 @@ export async function guardarVenta(env: Entorno, sesion: Sesion, datos: NuevaVen
   }
   const comprobante = await validarComprobantePagoMovil(env, datos);
   // Cobro de una venta en espera: debe seguir abierta y ser de este local (se cierra en el mismo lote que la venta)
-  let esperaId: string | null = null;
+  let espera: { id: string; items: string } | null = null;
   if (datos.espera_id) {
     const e = await env.DB
-      .prepare("SELECT id, estado, local_id FROM pendientes WHERE id = ? AND tipo = 'MERCANCIA' AND items IS NOT NULL")
+      .prepare("SELECT id, estado, local_id, items FROM pendientes WHERE id = ? AND tipo = 'MERCANCIA' AND items IS NOT NULL")
       .bind(datos.espera_id)
-      .first<{ id: string; estado: string; local_id: string }>();
+      .first<{ id: string; estado: string; local_id: string; items: string }>();
     if (!e || e.local_id !== datos.local_id) throw new ErrorApi(409, 'Esa venta en espera ya no existe.', 'espera_cerrada');
-    if (e.estado !== 'PENDIENTE') throw new ErrorApi(409, 'Esa venta en espera ya se cobró o se liberó.', 'espera_cerrada');
-    esperaId = e.id;
+    if (e.estado !== 'PENDIENTE') {
+      const confirmada = operacion ? await recuperarVenta() : null;
+      if (confirmada) return confirmada;
+      throw new ErrorApi(409, 'Esa venta en espera ya se cobró o se liberó.', 'espera_cerrada');
+    }
+    if (!conservaUnidadesEnEspera(leerItemsPendiente(e.items) ?? [], datos.items)) {
+      throw new ErrorApi(409, 'Para cobrar esta espera, conserva las mismas etiquetas con las que se guardó.', 'unidad_reservada');
+    }
+    if (datos.cashea && datos.items.some((item) => item.origen_cantidad || (item.origenes_unidades && Object.keys(item.origenes_unidades).length))) {
+      throw new ErrorApi(400, 'Cobra la venta en espera con las piezas reservadas en su local.', 'datos_invalidos');
+    }
+    espera = e;
   }
   const precios = await aplicarPrecioPromotor(env, sesion, datos);
   const itemsGuardados = limpiarDanados(sesion, await aplicarSeleccionManual(env, sesion, datos.local_id, precios.items.map(limpiarInstalacion)));
+  let cashea = null;
+  let totalBs = datos.total_bs ?? null;
+  if (datos.cashea) {
+    const total = totalDeItems(itemsGuardados);
+    if (total !== datos.total) throw new ErrorApi(400, 'El total de Cashea debe coincidir con el desglose de la venta.', 'cashea_total_invalido');
+    try {
+      cashea = prepararCashea(datos.cashea, total);
+    } catch (err) {
+      throw new ErrorApi(400, (err as Error).message, 'cashea_datos_invalidos');
+    }
+    const metodo = datos.pagos?.length === 1 ? datos.pagos[0].metodo : 'MIXTO';
+    if (datos.metodo_pago !== metodo) throw new ErrorApi(400, 'Revisa la forma de pago de la inicial.', 'cashea_pago_invalido');
+    totalBs = pagosCashea(datos, cashea.inicial_usd);
+  }
 
   // Instalación hecha por el promotor: es dinero que la tienda le entrega, así que se suma a lo que se le debe (comisión del precio + instalación).
   // El promotor sale de la autorización del precio si la hay; si no, de los datos que anotó quien vendió.
@@ -263,22 +366,22 @@ export async function guardarVenta(env: Entorno, sesion: Sesion, datos: NuevaVen
   }
   const comisionTotal = redondear2(precios.comision + instalacionPromotor);
 
-  const id = nuevoId();
-  const db = env.DB;
   const separado = separarNombre(nombre, datos.cliente_apellido);
-  const lote = await db.batch<{ valor: number }>([
+  const sentenciasVenta = (lineas: VentaItem[]) => [
     db.prepare("INSERT INTO contadores (nombre, valor) VALUES ('ventas', 1) ON CONFLICT (nombre) DO UPDATE SET valor = valor + 1 RETURNING valor"),
     db
       .prepare(
         `INSERT INTO ventas (id, folio, fecha, local_id, cliente_cedula, cliente_nombre, cliente_telefono, metodo_pago, total, items, pagos, vuelto, tasa_cambio, total_bs, vendedor_id, vendedor_nombre, comprobante_path, referencia_pago_movil,
-                             promotor_id, promotor_nombre, promotor_cedula, promotor_telefono, promotor_banco, comision, precio_autorizado_por, precio_autorizado_nombre)
-         VALUES (?, (SELECT valor FROM contadores WHERE nombre = 'ventas'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+                             promotor_id, promotor_nombre, promotor_cedula, promotor_telefono, promotor_banco, comision, precio_autorizado_por, precio_autorizado_nombre,
+                             cashea_orden, cashea_inicial_usd, cashea_financiado_usd)
+         VALUES (?, (SELECT valor FROM contadores WHERE nombre = 'ventas'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(
-        id, fecha, datos.local_id, cedula, nombre, telefono, datos.metodo_pago, redondear2(datos.total), JSON.stringify(itemsGuardados),
-        json(datos.pagos), json(datos.vuelto), datos.tasa_cambio ?? null, datos.total_bs ?? null, sesion.userId, sesion.nombre, comprobante.ruta, comprobante.referencia,
+        id, fecha, datos.local_id, cedula, nombre, telefono, datos.metodo_pago, redondear2(datos.total), JSON.stringify(lineas),
+        json(datos.pagos), json(datos.vuelto), datos.tasa_cambio ?? null, totalBs, sesion.userId, sesion.nombre, comprobante.ruta, comprobante.referencia,
         null, identidad?.nombre ?? precios.promotor?.promotor_nombre ?? null, identidad?.cedula ?? precios.promotor?.promotor_cedula ?? null, identidad?.telefono ?? precios.promotor?.promotor_telefono ?? null, identidad?.banco ?? precios.promotor?.promotor_banco ?? null, comisionTotal,
-        precios.promotor?.autorizado_por ?? null, precios.promotor?.autorizado_nombre ?? null
+        precios.promotor?.autorizado_por ?? null, precios.promotor?.autorizado_nombre ?? null,
+        cashea?.orden ?? null, cashea?.inicial_usd ?? null, cashea?.financiado_usd ?? null,
       ),
     // El cliente queda recordado (o se actualizan sus datos) en el MISMO lote: si la venta falla, tampoco se guarda (una venta sin datos no recuerda a nadie)
     ...(sinDatos
@@ -301,8 +404,8 @@ export async function guardarVenta(env: Entorno, sesion: Sesion, datos: NuevaVen
           promotor: identidad,
         })
       : []),
-    // La venta en espera que se está cobrando queda cerrada junto con la venta (el stock ya salió con ella: no se mueve otra vez)
-    ...(esperaId
+    // La espera se cierra con la venta. Solo la salida de stock del cobro descuenta el inventario.
+    ...(espera
       ? [
           db
             .prepare(
@@ -311,21 +414,71 @@ export async function guardarVenta(env: Entorno, sesion: Sesion, datos: NuevaVen
                       nota_cierre = 'Cobrada en la venta #' || (SELECT valor FROM contadores WHERE nombre = 'ventas')
                 WHERE id = ? AND estado = 'PENDIENTE'`
             )
-            .bind(new Date().toISOString(), sesion.nombre, id, esperaId),
+            .bind(new Date().toISOString(), sesion.nombre, id, espera.id),
           ...sentenciasCambio(db, ['pendientes'], datos.local_id),
         ]
       : []),
     ...sentenciasCambio(db, ['ventas'], datos.local_id),
-  ]);
-  const folio = lote[0].results[0].valor;
+  ];
+  if (operacion) {
+    try {
+      // local_id exige un valor. Si la reserva cambió, el INSERT aborta el lote que incluye las salidas de stock.
+      const registrarOperacion = espera
+        ? db.prepare(`INSERT INTO operaciones_venta_pos (id, local_id, vendedor_id) VALUES (?, (
+            SELECT local_id FROM pendientes WHERE id = ? AND local_id = ? AND estado = 'PENDIENTE' AND tipo = 'MERCANCIA' AND items = ?
+          ), ?)`).bind(id, espera.id, datos.local_id, espera.items, sesion.userId)
+        : db.prepare('INSERT INTO operaciones_venta_pos (id, local_id, vendedor_id) VALUES (?, ?, ?)').bind(id, datos.local_id, sesion.userId);
+      const origenes = await validarOrigenesCashea(env, datos.local_id, itemsGuardados, !!cashea);
+      const lineas = itemsGuardados.flatMap((item, indice) => (item.origenes_unidades || item.origen_cantidad
+        ? repartirPiezas(item, datos.local_id)
+        : [{ cantidad: item.cantidad, localId: datos.local_id, unidadCodigos: item.unidades }])
+        .map((parte) => ({ indice, parte })));
+      await registrarMovimientos(env, sesion, lineas.map(({ indice, parte }) => ({
+        ...parte,
+        productoId: itemsGuardados[indice].producto_id,
+        tipo: 'SALIDA',
+        motivo: 'Venta POS',
+        fecha,
+      })), (resultados) => [
+        registrarOperacion,
+        ...sentenciasVenta(itemsGuardados.map((item, indice) => {
+          const { unidades: _unidades, movimiento_id: _movimiento, movimiento_baja_id: _baja, ...base } = item;
+          const partes = resultados.filter((_, n) => lineas[n].indice === indice);
+          const unidades = partes.flatMap((parte) => parte.unidadCodigos);
+          return unidades.length ? { ...base, unidades } : { ...base, movimiento_id: partes[0].movimiento.id };
+        })),
+      ], origenes);
+    } catch (err) {
+      // Otro intento pudo confirmar la venta mientras este comprobaba stock o esperaba el lote.
+      const confirmada = await recuperarVenta();
+      if (confirmada) return confirmada;
+      const mensaje = err instanceof Error ? err.message : '';
+      if (espera && mensaje.includes('operaciones_venta_pos.local_id')) {
+        throw new ErrorApi(409, 'Esa venta en espera cambió, se cobró o se liberó. Vuelve a comprobarla.', 'espera_cerrada');
+      }
+      if (cashea && (mensaje.includes('cashea_ordenes.orden') ||
+        await db.prepare('SELECT 1 FROM cashea_ordenes WHERE orden = ?').bind(cashea.orden).first())) {
+        throw new ErrorApi(409, 'Esta orden de Cashea ya se registró. Búscala en Ventas realizadas.', 'cashea_orden_duplicada');
+      }
+      if (mensaje.includes('Cashea deshabilitado en el local')) {
+        throw new ErrorApi(409, 'Cashea está desactivado en este local.', 'cashea_deshabilitado');
+      }
+      if (mensaje.includes('Origen Cashea ya no disponible')) {
+        throw new ErrorApi(409, 'Una pieza cambió de local o el local dejó de estar disponible para Cashea. Revisa las etiquetas.', 'unidad_no_disponible');
+      }
+      throw err;
+    }
+  } else {
+    await db.batch(sentenciasVenta(itemsGuardados));
+  }
   const fila = await db.prepare('SELECT * FROM ventas WHERE id = ?').bind(id).first<Record<string, unknown>>();
-  return { ...aVenta(fila!), folio };
+  return aVenta(fila!);
 }
 
 export async function listarVentas(
   env: Entorno,
   sesion: Sesion,
-  opciones: { desde?: string; hasta?: string; limite?: number; localId?: string }
+  opciones: { desde?: string; hasta?: string; limite?: number; localId?: string; codigoUnidad?: string; soloCashea?: boolean }
 ): Promise<Venta[]> {
   const alcance = await alcanceDe(env, sesion, opciones.localId);
   const { sql, valores } = condicionAlcance(alcance, 'local_id');
@@ -335,6 +488,16 @@ export async function listarVentas(
   if (!esGerencia(sesion.rol)) {
     condiciones.push('vendedor_id = ?');
     params.push(sesion.userId);
+  }
+  if (opciones.soloCashea) condiciones.push('cashea_orden IS NOT NULL');
+  if (opciones.codigoUnidad !== undefined) {
+    const codigo = normalizarCodigoUnidad(opciones.codigoUnidad);
+    if (!codigo) throw new ErrorApi(400, 'Escanea el QR de la etiqueta de la pieza vendida.', 'codigo_unidad_invalido');
+    const fila = await env.DB.prepare(
+      `SELECT v.* FROM ventas_codigos_unidad c JOIN ventas v ON v.id = c.venta_id
+       WHERE c.codigo = ? AND ${condiciones.join(' AND ')} ORDER BY v.fecha DESC, v.folio DESC LIMIT 1`
+    ).bind(codigo, ...params).first<Record<string, unknown>>();
+    return fila ? [aVenta(fila)] : [];
   }
   if (opciones.desde) {
     condiciones.push('fecha >= ?');
@@ -377,7 +540,7 @@ async function exigirPreciosDeCambio(env: Entorno, sesion: Sesion, items: NuevaD
   }
 }
 
-export async function guardarDevolucion(env: Entorno, sesion: Sesion, datos: NuevaDevolucion): Promise<Devolucion> {
+export async function guardarDevolucion(env: Entorno, sesion: Sesion, datos: NuevaDevolucion, movimientosEnServidor = true): Promise<Devolucion> {
   if (!esGerencia(sesion.rol)) throw new ErrorApi(403, 'Solo el administrador, el gerente o el encargado registran devoluciones.', 'sin_permiso');
   if (!(await localAccesible(env, sesion, datos.local_id))) throw new ErrorApi(403, 'No tienes acceso a ese local.', 'sin_permiso');
 
@@ -386,29 +549,105 @@ export async function guardarDevolucion(env: Entorno, sesion: Sesion, datos: Nue
   if (!Array.isArray(datos.items_devueltos) || datos.items_devueltos.length === 0) throw new ErrorApi(400, 'Indica qué producto se devuelve.', 'datos_invalidos');
   const fecha = fechaValida(datos.fecha, 'La fecha de la devolución no es válida.');
 
-  const ventaOriginal = await env.DB.prepare('SELECT id, folio, local_id FROM ventas WHERE id = ?').bind(datos.venta_id).first<{ id: string; folio: number; local_id: string }>();
+  const db = env.DB;
+  const ventaOriginal = await db.prepare('SELECT folio, local_id, items, cashea_inicial_usd FROM ventas WHERE id = ?')
+    .bind(datos.venta_id).first<{ folio: number; local_id: string; items: string; cashea_inicial_usd: number | null }>();
   if (!ventaOriginal) throw new ErrorApi(404, 'La venta no existe.', 'no_existe');
   if (ventaOriginal.local_id !== datos.local_id) throw new ErrorApi(400, 'La devolución debe registrarse en el local de la venta.', 'datos_invalidos');
-  await exigirPreciosDeCambio(env, sesion, datos.items_nuevos ?? []);
-
+  const nuevos = datos.items_nuevos ?? [];
+  await exigirPreciosDeCambio(env, sesion, nuevos);
   const id = nuevoId();
-  const db = env.DB;
-  const lote = await db.batch<{ valor: number }>([
-    db.prepare("INSERT INTO contadores (nombre, valor) VALUES ('devoluciones', 1) ON CONFLICT (nombre) DO UPDATE SET valor = valor + 1 RETURNING valor"),
-    db
-      .prepare(
-        `INSERT INTO devoluciones (id, folio, fecha, local_id, venta_id, venta_folio, motivo, items_devueltos, items_nuevos, total_devuelto, total_nuevo, diferencia, tasa_cambio, pagos, vuelto, reembolso, registrado_por, registrado_nombre)
-         VALUES (?, (SELECT valor FROM contadores WHERE nombre = 'devoluciones'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .bind(
-        id, fecha, datos.local_id, datos.venta_id, ventaOriginal.folio, motivo, JSON.stringify(datos.items_devueltos), JSON.stringify(datos.items_nuevos ?? []),
-        redondear2(datos.total_devuelto), redondear2(datos.total_nuevo ?? 0), redondear2(datos.diferencia), datos.tasa_cambio ?? null,
-        json(datos.pagos), json(datos.vuelto), json(datos.reembolso), sesion.userId, datos.registrado_nombre ?? sesion.nombre
-      ),
+  const cashea = ventaOriginal.cashea_inicial_usd !== null;
+  const ajuste = datos.cashea_ajuste?.trim().toUpperCase() ?? null;
+  if (!cashea && ajuste) throw new ErrorApi(400, 'La venta no tiene una orden de Cashea.', 'cashea_ajuste_invalido');
+
+  const sentenciasDevolucion = (itemsDevueltos: string, itemsNuevos: string) => [
+    sentenciaContador(db, 'devoluciones'),
+    db.prepare(
+      `INSERT INTO devoluciones (id, folio, fecha, local_id, venta_id, venta_folio, motivo, items_devueltos, items_nuevos, total_devuelto, total_nuevo, diferencia, tasa_cambio, pagos, vuelto, reembolso, registrado_por, registrado_nombre, cashea_ajuste)
+       VALUES (?, (SELECT valor FROM contadores WHERE nombre = 'devoluciones'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      id, fecha, datos.local_id, datos.venta_id, ventaOriginal.folio, motivo, itemsDevueltos, itemsNuevos,
+      redondear2(datos.total_devuelto), redondear2(datos.total_nuevo ?? 0), redondear2(datos.diferencia), datos.tasa_cambio ?? null,
+      json(datos.pagos), json(datos.vuelto), json(datos.reembolso), sesion.userId, datos.registrado_nombre ?? sesion.nombre, ajuste
+    ),
     ...sentenciasCambio(db, ['devoluciones'], datos.local_id),
-  ]);
-  const fila = await db.prepare('SELECT * FROM devoluciones WHERE id = ?').bind(id).first<Record<string, unknown>>();
-  return { ...aDevolucion(fila!), folio: lote[0].results[0].valor };
+  ];
+  const leerDevolucion = async () => aDevolucion((await db.prepare('SELECT * FROM devoluciones WHERE id = ?').bind(id).first<Record<string, unknown>>())!);
+
+  // Cajas que siguen abiertas con la versión anterior ya movieron las unidades antes de enviar el registro.
+  if (!cashea && !movimientosEnServidor) {
+    await db.batch(sentenciasDevolucion(JSON.stringify(datos.items_devueltos), JSON.stringify(nuevos)));
+    return leerDevolucion();
+  }
+  const previas = await db.prepare('SELECT items_devueltos FROM devoluciones WHERE venta_id = ?').bind(datos.venta_id).all<{ items_devueltos: string }>();
+  let devueltos: VentaItem[];
+  try {
+    devueltos = prepararItemsDevueltos(
+      analizar<VentaItem[]>(ventaOriginal.items) ?? [],
+      previas.results.flatMap((fila) => analizar<VentaItem[]>(fila.items_devueltos) ?? []),
+      datos.items_devueltos
+    );
+  } catch (err) {
+    throw new ErrorApi(400, err instanceof Error ? err.message : 'La devolución no es válida.', 'datos_invalidos');
+  }
+
+  if (cashea) {
+    if (!ajuste || ajuste.length > 100 || /[\u0000-\u001f\u007f]/.test(ajuste)) {
+      throw new ErrorApi(400, 'Tramita primero el ajuste en Cashea y registra la referencia del portal.', 'cashea_ajuste_requerido');
+    }
+    const subtotal = (items: VentaItem[]) => redondear2(items.reduce((suma, item) => suma + item.cantidad * item.precio_unitario, 0));
+    const totalDevuelto = subtotal(devueltos);
+    const totalNuevo = subtotal(nuevos);
+    const diferencia = redondear2(totalNuevo - totalDevuelto);
+    if (datos.total_devuelto !== totalDevuelto || datos.total_nuevo !== totalNuevo || datos.diferencia !== diferencia) {
+      throw new ErrorApi(400, 'Revisa los importes del cambio o devolución de Cashea.', 'cashea_total_invalido');
+    }
+    if (diferencia > 0) pagosCashea(datos, diferencia);
+    const reembolso = datos.reembolso;
+    if ((diferencia <= 0 && (datos.pagos?.length || datos.vuelto)) ||
+      (reembolso && (!METODOS_REEMBOLSO.includes(reembolso.metodo) || reembolso.monto_usd <= 0 ||
+        reembolso.monto_usd !== redondear2(reembolso.monto_usd) || reembolso.monto_usd > -diferencia ||
+        (esMetodoBolivares(reembolso.metodo)
+          ? !(datos.tasa_cambio! > 0) || reembolso.monto_bs !== redondear2(reembolso.monto_usd * datos.tasa_cambio!)
+          : reembolso.monto_bs != null)))) {
+      throw new ErrorApi(400, 'Anota únicamente el reembolso efectivamente entregado en caja.', 'cashea_reembolso_invalido');
+    }
+  }
+
+  const movimientosDe = (items: VentaItem[], tipo: 'SALIDA' | 'ENTRADA', concepto: string) =>
+    items.flatMap((i, indice) => (tipo === 'ENTRADA' && cashea && (i.origenes_unidades || i.origen_cantidad)
+      ? repartirPiezas(i, ventaOriginal.local_id)
+      : [{ cantidad: i.cantidad, unidadCodigos: i.unidades, localId: ventaOriginal.local_id }]).map((parte) => ({
+      ...parte, indice, productoId: i.producto_id, tipo,
+      motivo: `${concepto}, venta #${ventaOriginal.folio}`,
+    })));
+  const movimientosSalida = movimientosDe(nuevos, 'SALIDA', 'Cambio de producto');
+  const movimientosEntrada = movimientosDe(devueltos, 'ENTRADA', 'Devolución');
+  const movimientos: EntradaMovimiento[] = [...movimientosSalida, ...movimientosEntrada];
+  const origenesDevolucion = new Set(movimientosEntrada.map((movimiento) => movimiento.localId).filter((local) => local !== ventaOriginal.local_id));
+  try {
+    await registrarMovimientos(env, sesion, movimientos, (resultados) => {
+      const conCodigos = (items: VentaItem[], movimientosDeItems: typeof movimientosEntrada, inicio: number) => JSON.stringify(items.map((i, n) => {
+        const unidadCodigos = movimientosDeItems.flatMap((movimiento, m) => movimiento.indice === n ? resultados[inicio + m].unidadCodigos : []);
+        return { ...i, unidades: unidadCodigos.length ? unidadCodigos : undefined };
+      }));
+      return sentenciasDevolucion(conCodigos(devueltos, movimientosEntrada, movimientosSalida.length), conCodigos(nuevos, movimientosSalida, 0));
+    }, origenesDevolucion);
+  } catch (err) {
+    const mensaje = err instanceof Error ? err.message : '';
+    if (mensaje.includes('El reembolso supera la inicial de Cashea')) {
+      throw new ErrorApi(409, 'El reembolso supera la inicial disponible de Cashea. Revisa los ajustes anteriores.', 'cashea_reembolso_excedido');
+    }
+    if (mensaje.includes('devoluciones.cashea_ajuste')) {
+      throw new ErrorApi(409, 'Este ajuste de Cashea ya fue registrado.', 'cashea_ajuste_duplicado');
+    }
+    if (err instanceof Error && err.message.includes('La devolución supera el saldo de la venta.')) {
+      throw new ErrorApi(409, 'La venta ya tiene una devolución de estas piezas. Vuelve a abrirla para consultar el saldo.', 'devolucion_duplicada');
+    }
+    throw err;
+  }
+  return leerDevolucion();
 }
 
 export async function listarDevoluciones(
@@ -486,7 +725,7 @@ export interface GrupoCantidad {
   cantidad: number;
 }
 
-type ItemConCantidad = { producto_id: string; cantidad: number; danados?: number };
+type ItemConCantidad = Pick<VentaItem, 'producto_id' | 'cantidad' | 'danados' | 'origen_cantidad'>;
 
 /**
  * Cuánto de cada producto por cantidad sacaron esas ventas del stock de su local (lo cobrado, las piezas defectuosas que se botaron y lo
@@ -514,10 +753,10 @@ export async function cantidadesPorCantidad(
     g.cantidad += n;
     grupos.set(clave, g);
   };
-  for (const v of ventas) for (const i of leer(v.items)) sumar(v.local_id, i.producto_id, i.cantidad + (i.danados ?? 0));
+  for (const v of ventas) for (const i of leer(v.items)) sumar(i.origen_cantidad?.local_id ?? v.local_id, i.producto_id, i.cantidad + (i.danados ?? 0));
   for (const d of devoluciones) {
     for (const i of leer(d.items_nuevos)) sumar(d.local_id, i.producto_id, i.cantidad);
-    for (const i of leer(d.items_devueltos)) sumar(d.local_id, i.producto_id, -i.cantidad);
+    for (const i of leer(d.items_devueltos)) sumar(i.origen_cantidad?.local_id ?? d.local_id, i.producto_id, -i.cantidad);
   }
   for (const [clave, g] of grupos) if (g.cantidad <= 0) grupos.delete(clave);
   return { grupos, productos: porCantidad };
@@ -681,7 +920,8 @@ export async function eliminarVentas(env: Entorno, sesion: Sesion, ids: string[]
   // Piezas de cada venta y de lo entregado a cambio en sus devoluciones, con el momento desde el que buscar sus salidas de stock
   const codigosDe = (texto: string): string[] => (JSON.parse(texto) as { unidades?: string[] }[]).flatMap((i) => i.unidades ?? []);
   const origenes: { localId: string; fecha: string; codigos: string[] }[] = [
-    ...ventas.map((v) => ({ localId: v.local_id, fecha: v.fecha, codigos: codigosDe(v.items) })),
+    ...ventas.flatMap((v) => (analizar<VentaItem[]>(v.items) ?? []).flatMap((item) => repartirPiezas(item, v.local_id)
+      .map((grupo) => ({ localId: grupo.localId, fecha: v.fecha, codigos: grupo.unidadCodigos })))),
     ...devoluciones.map((d) => ({ localId: d.local_id, fecha: d.fecha, codigos: codigosDe(d.items_nuevos) })),
   ];
   const todos = new Set(origenes.flatMap((o) => o.codigos));

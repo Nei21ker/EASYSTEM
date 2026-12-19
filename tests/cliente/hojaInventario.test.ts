@@ -105,9 +105,9 @@ describe('htmlInventarioPorPieza', () => {
   });
 });
 
-it('permite contar por producto sin imprimir las existencias del sistema', () => {
+it('imprime solo los nombres y casillas de conteo físico cuando se ocultan las existencias', () => {
   const html = htmlInventarioPorProducto({ ...base, filas: [{ categoria: 'Forros', codigo: 'F01', nombre: 'Forro', stock: 573 }], mostrarExistencias: false });
-  expect(html).toContain('Contado');
-  expect(html).toContain('F01');
-  expect(html).not.toMatch(/573|En sistema|Diferencia|Subtotal|Total de unidades/);
+  expect(html).toContain('<th class="hi-ancho">Conteo físico</th>');
+  expect(html).toContain('<tr><td>Forro</td><td class="hi-blanco"></td></tr>');
+  expect(html).not.toMatch(/F01|573|<th>Código<\/th>|En sistema|Existencias del sistema|Diferencia|Subtotal|Total de unidades/);
 });

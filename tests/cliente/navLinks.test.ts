@@ -65,11 +65,21 @@ describe('Historial: ventas y movimientos en un solo módulo', () => {
   });
 });
 
-describe('Técnico: acceso mínimo, solo el módulo de Servicio técnico', () => {
-  it('en su local solo ve Servicio técnico (nada de página principal, productos, movimientos, etc.)', () => {
+describe('Técnico: Servicio técnico y Cuadre de caja', () => {
+  it('en su local solo ve Servicio técnico y Cuadre de caja', () => {
     const visibles = enlacesNav.filter((e) => enlaceVisible(e, 'tecnico', 'servicio_tecnico', false)).map((e) => e.href);
-    expect(visibles).toEqual(['/servicio-tecnico']);
+    expect(visibles).toEqual(['/servicio-tecnico', '/cuadre']);
   });
+});
+
+it('ubica Cuadre de caja después de Reportes y también lo muestra al vendedor y al contador', () => {
+  const reportes = enlace('/reportes');
+  const cuadre = enlace('/cuadre');
+  expect(enlacesNav.indexOf(cuadre)).toBe(enlacesNav.indexOf(reportes) + 1);
+  expect(reportes.roles).toEqual(['administrador', 'gerente']);
+  for (const rol of ['administrador', 'gerente', 'vendedor', 'contador'] as const) {
+    expect(enlaceVisible(cuadre, rol, 'accesorios', false)).toBe(true);
+  }
 });
 
 describe('Supervisor: los módulos del encargado, en todos los locales', () => {

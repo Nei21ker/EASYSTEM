@@ -43,6 +43,7 @@ export const esquemaItemVenta = z.object({
   cantidad: z.number(),
   precio_unitario: z.number(),
   precio_lista: z.number().optional(),
+  precio_local: z.number().optional(),
   instalacion_por: z.enum(['LOCAL', 'PROMOTOR']).optional(),
   instalacion_usd: z.number().positive().max(100).optional(),
   unidades: z.array(z.string()).optional(),
@@ -90,7 +91,12 @@ export const esquemaPendienteMercancia = z.object({
 /** Venta en espera: el carrito que se deja guardado mientras el promotor vuelve a pagar */
 export const esquemaEspera = z.object({
   localId: z.string().min(1).max(100),
-  items: z.array(z.object({ producto_id: z.string().min(1).max(100), cantidad: z.number().int() })).min(1).max(50),
+  esperaId: z.string().min(1).max(100).optional(),
+  items: z.array(z.object({
+    producto_id: z.string().min(1).max(100),
+    cantidad: z.number().int(),
+    unidades: z.array(z.string().max(30)).max(500).optional(),
+  })).min(1).max(50),
   promotor_nombre: z.string().max(80).nullable().optional(),
   nota: z.string().max(200).nullable().optional(),
 });
@@ -118,12 +124,16 @@ export const esquemaPago = z.object({ metodo, monto_usd: z.number(), monto_bs: z
 export const esquemaDinero = z.object({ metodo, monto_usd: z.number(), monto_bs: z.number().nullable() });
 
 export const esquemaVenta = z.object({
+  cashea: z.object({
+    orden: z.string().trim().min(1).max(100),
+    inicial_usd: z.number().positive(),
+  }).nullable().optional(),
   fecha: z.string(),
   local_id: z.string(),
-  cliente_cedula: z.string(),
-  cliente_nombre: z.string(),
+  cliente_cedula: z.string().default(''),
+  cliente_nombre: z.string().default(''),
   cliente_apellido: z.string().nullable().optional(),
-  cliente_telefono: z.string(),
+  cliente_telefono: z.string().default(''),
   metodo_pago: z.string(),
   pagos: z.array(esquemaPago).nullable().optional(),
   vuelto: esquemaDinero.nullable().optional(),
@@ -137,7 +147,15 @@ export const esquemaVenta = z.object({
   promotor: esquemaPromotor.nullable().optional(),
   /** Venta en espera que esta venta cobra (se cierra en el mismo lote, sin mover el stock otra vez) */
   espera_id: z.string().max(100).nullable().optional(),
-  autorizacion_precio: z.string().max(2000).nullable().optional(),
+  autorizacion_precio: z.string().max(16_000).nullable().optional(),
+});
+
+export const esquemaVentaPos = esquemaVenta.extend({
+  items: z.array(esquemaItemVenta.extend({
+    origenes_unidades: z.record(z.string().regex(/^[A-Z]{2,4}[0-9]{6,}$/), z.object({ local_id: z.string().max(100) })).optional(),
+    origen_cantidad: z.object({ local_id: z.string().min(1).max(100) }).optional(),
+  })),
+  operacion_pos: z.object({ id: z.uuid(), vendedor_id: z.string().min(1).max(100) }),
 });
 
 /** Pedido de autorización de precio: un supervisor teclea su correo y contraseña en el equipo de quien vende */
@@ -148,12 +166,14 @@ export const esquemaAutorizarPrecio = z.object({
   local_id: z.string(),
   promotor: esquemaPromotor.nullable().optional(),
   /** "promotor" (por defecto, clientes anteriores) o "local": la tienda cambia el precio, sin promotor ni comisión */
-  modo: z.enum(['promotor', 'local', 'divisas']).optional(),
+  modo: z.enum(['promotor', 'local', 'divisas', 'mixto']).optional(),
   /** `comision` = lo que se le da al promotor POR UNIDAD; solo se usa (y es obligatoria) en el modo "divisas" */
-  lineas: z.array(z.object({ producto_id: z.string(), precio: z.number(), comision: z.number().optional() })).min(1).max(100),
+  lineas: z.array(z.object({ producto_id: z.string(), precio: z.number(), comision: z.number().optional(), precioLocal: z.number().optional() })).min(1).max(100),
 });
 
 export const esquemaDevolucion = z.object({
+  movimientos_en_servidor: z.boolean().optional(),
+  cashea_ajuste: z.string().trim().min(1).max(100).nullable().optional(),
   fecha: z.string(),
   local_id: z.string(),
   venta_id: z.string(),
@@ -195,6 +215,7 @@ export const esquemaBajaPorCantidad = z.object({
   productoId: z.string(),
   localId: z.string(),
   cantidad: z.number(),
+  ajusteInventario: z.boolean().optional(),
   motivo: motivoMerma.nullable().optional(),
   nota: z.string().max(300).nullable().optional(),
 });

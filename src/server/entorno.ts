@@ -8,4 +8,8 @@ export interface Entorno {
   URL_FOTOS_PUBLICAS: string;
   /** Zona horaria del negocio (define dónde empieza y termina "el día" del cuadre). Por defecto America/Caracas */
   ZONA_HORARIA?: string;
+  CLOUDFLARE_ACCOUNT_ID?: string;
+  CLOUDFLARE_ANALYTICS_TOKEN?: string;
+  /** Datos bancarios del pago del sistema, configurados como secreto del Worker. */
+  NOMINA_PAGO_SISTEMA?: string;
 }

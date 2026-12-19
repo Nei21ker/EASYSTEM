@@ -1,0 +1,122 @@
+<div id="vista-rol-barra" class="sticky top-0 z-[60] hidden border-b border-amber-300 bg-amber-100 px-4 py-2 text-sm text-amber-950 print:hidden dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <p id="vista-rol-contexto" class="font-semibold"></p>
+      <p class="text-xs">Solo lectura</p>
+    </div>
+    <button id="vista-rol-salir" type="button" class="rounded-lg border border-current px-3 py-2 text-xs font-semibold disabled:opacity-60">Salir de la vista</button>
+  </div>
+  <p id="vista-rol-error-salida" role="alert" class="mt-1 hidden text-xs"></p>
+</div>
+
+<dialog id="vista-rol-dialogo" aria-labelledby="vista-rol-titulo" class="m-auto w-[min(94vw,28rem)] rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-900 shadow-xl backdrop:bg-slate-950/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+  <form id="vista-rol-formulario" class="space-y-4">
+    <h2 id="vista-rol-titulo" class="text-base font-semibold">Vista por rol</h2>
+    <label class="block font-medium">
+      Rol
+      <select id="vista-rol-elegir" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-base dark:border-slate-700 dark:bg-slate-800"></select>
+    </label>
+    <label id="vista-rol-campo-local" class="hidden font-medium">
+      Local
+      <select id="vista-rol-local" class="mt-1 block w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-base dark:border-slate-700 dark:bg-slate-800"></select>
+    </label>
+    <p id="vista-rol-error" role="alert" class="hidden text-xs text-red-700 dark:text-red-300"></p>
+    <div class="flex flex-wrap justify-end gap-2">
+      <button id="vista-rol-cancelar" type="button" class="rounded-lg border border-slate-300 px-4 py-2 font-semibold dark:border-slate-700">Cancelar</button>
+      <button id="vista-rol-iniciar" type="submit" class="rounded-lg bg-brand-700 px-4 py-2 font-semibold text-white disabled:opacity-60">Entrar a la vista</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+  import { api } from '../../lib/api';
+  import { ETIQUETAS_ROL, obtenerSesionActual, ROLES } from '../../lib/auth';
+  import { localVigente, puedeOperarLocalRestringido } from '../../lib/constantes-locales';
+  import { obtenerContextoLocal } from '../../lib/inventoryService';
+  import { modoServidor } from '../../lib/modo';
+  import { admiteLocalEnVista, notificarVistaPorRol, requiereLocalEnVista, RUTA_VISTA_POR_ROL, vigilarVistaPorRol, type VistaPorRol } from '../../lib/vistaPorRol';
+  import type { Local } from '../../types/database.types';
+  import { nombreConSede } from '../../utils/local';
+
+  const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+  const dialogo = $<HTMLDialogElement>('vista-rol-dialogo');
+  const rol = $<HTMLSelectElement>('vista-rol-elegir');
+  const local = $<HTMLSelectElement>('vista-rol-local');
+  const campoLocal = $('vista-rol-campo-local');
+  const botonInicio = $<HTMLButtonElement>('vista-rol-iniciar');
+  const botonSalida = $<HTMLButtonElement>('vista-rol-salir');
+  const errorInicio = $('vista-rol-error');
+  const errorSalida = $('vista-rol-error-salida');
+  let locales: Local[] = [];
+
+  function mostrarError(elemento: HTMLElement, mensaje: string) {
+    elemento.textContent = mensaje;
+    elemento.classList.toggle('hidden', !mensaje);
+  }
+
+  function actualizarOpciones() {
+    const elegido = rol.value as VistaPorRol['rol'];
+    campoLocal.classList.toggle('hidden', !admiteLocalEnVista(elegido));
+    const requiereLocal = requiereLocalEnVista(elegido);
+    local.required = requiereLocal;
+    local.replaceChildren(new Option(requiereLocal ? 'Selecciona un local' : 'Todos los locales disponibles', ''));
+    for (const info of locales) {
+      if (puedeOperarLocalRestringido(info.id, elegido, '') && (elegido !== 'tecnico' || info.tipo === 'servicio_tecnico')) {
+        local.add(new Option(nombreConSede(info), info.id));
+      }
+    }
+    mostrarError(errorInicio, '');
+  }
+
+  window.addEventListener('easystem:abrir-vista-por-rol', async () => {
+    const contexto = await obtenerContextoLocal();
+    if (!modoServidor || contexto?.sesion.rol !== 'administrador' || dialogo.open) return;
+    locales = contexto.locales.filter(localVigente);
+    rol.replaceChildren(...ROLES.filter((r) => r !== 'administrador').map((r) => new Option(r === 'utility' ? 'Utilitario' : ETIQUETAS_ROL[r], r)));
+    actualizarOpciones();
+    dialogo.showModal();
+  });
+  rol.addEventListener('change', actualizarOpciones);
+  $('vista-rol-cancelar').addEventListener('click', () => dialogo.close());
+
+  $('vista-rol-formulario').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (botonInicio.disabled) return;
+    botonInicio.disabled = true;
+    try {
+      const seleccionado = rol.value as VistaPorRol['rol'];
+      await api.post(RUTA_VISTA_POR_ROL, {
+        rol: seleccionado,
+        localId: admiteLocalEnVista(seleccionado) ? local.value || null : null,
+      });
+      notificarVistaPorRol(true);
+      window.location.assign(seleccionado === 'tecnico' ? '/servicio-tecnico' : seleccionado === 'contador' ? '/payroll' : '/');
+    } catch (err) {
+      mostrarError(errorInicio, err instanceof Error ? err.message : 'No se pudo iniciar la vista.');
+      botonInicio.disabled = false;
+    }
+  });
+
+  botonSalida.addEventListener('click', async () => {
+    botonSalida.disabled = true;
+    try {
+      await api.delete(RUTA_VISTA_POR_ROL);
+      notificarVistaPorRol(false);
+      window.location.assign('/');
+    } catch (err) {
+      mostrarError(errorSalida, err instanceof Error ? err.message : 'No se pudo salir de la vista.');
+      botonSalida.disabled = false;
+    }
+  });
+
+  if (modoServidor) {
+    vigilarVistaPorRol();
+    void obtenerSesionActual().then(async (sesion) => {
+      if (!sesion?.vistaPorRol) return;
+      const etiqueta = sesion.rol === 'utility' ? 'Utilitario' : ETIQUETAS_ROL[sesion.rol];
+      const contexto = await obtenerContextoLocal().catch(() => null);
+      $('vista-rol-contexto').textContent = `Vista de ${etiqueta} · ${contexto?.local ? nombreConSede(contexto.local) : 'Locales permitidos'}`;
+      $('vista-rol-barra').classList.remove('hidden');
+    });
+  }
+</script>

@@ -10,8 +10,9 @@ import { modoServidor } from './modo';
 import { alCambiarDatos, iniciarTiempoReal } from './realtime';
 import { avisarSalida, iniciarLatidos, leerPresenciaLocal } from './presencia';
 import { calcularEstado, type EstadoPresencia, type ListaPresencia, type UsuarioPresencia } from '../utils/presencia';
-import { LOCAL_ACCESORIOS_ID, LOCAL_SERVICIO_TECNICO_ID, LOCAL_VIDRIOS_ID, agregarLocalesFaltantes, localVigente, localesPorDefecto } from './constantes-locales';
+import { LOCAL_ACCESORIOS_ID, LOCAL_SERVICIO_TECNICO_ID, LOCAL_VIDRIOS_ID, agregarLocalesFaltantes, localVigente, localesPorDefecto, puedeOperarLocalRestringido, ROL_ENCARGADO_BARQUICENTER, rolEnLista } from './constantes-locales';
 import type { EstadoSuscripcion, Local, TipoLocal } from '../types/database.types';
+import { fijarVistaPorRolDePagina, vistaPorRolActiva, type VistaPorRol } from './vistaPorRol';
 
 /**
  * Jerarquía: administrador > gerente > encargado > vendedor/técnico.
@@ -21,30 +22,35 @@ import type { EstadoSuscripcion, Local, TipoLocal } from '../types/database.type
  *   edita y elimina encargados, vendedores y técnicos.
  * supervisor: los permisos y los módulos del encargado, pero en TODOS los locales (sin local propio; no gestiona usuarios, ni ve
  *   Reportes, Inversión ni Nómina).
- * contador: solo ve el módulo de Nómina, de todos los locales; no ve ventas, stock ni catálogo. Lo gestiona el administrador.
+ * contador: ve Nómina y Cuadre de caja; no ve ventas individuales, stock ni catálogo. Lo gestiona el administrador.
  * encargado: gerente de UN local. vendedor: cajero de un local. tecnico: servicio técnico de un local.
  * Los tres últimos solo ven y modifican datos de su local y no gestionan usuarios.
  */
-export type Rol = 'administrador' | 'gerente' | 'supervisor' | 'contador' | 'encargado' | 'vendedor' | 'tecnico';
+export type Rol = 'administrador' | 'gerente' | 'supervisor' | 'utility' | 'contador' | 'encargado' | 'vendedor' | 'tecnico' | typeof ROL_ENCARGADO_BARQUICENTER;
 
 export const ETIQUETAS_ROL: Record<Rol, string> = {
   administrador: 'Administrador',
   gerente: 'Gerente',
   supervisor: 'Supervisor',
+  utility: 'Utility',
   contador: 'Contador',
   encargado: 'Encargado',
+  encargado_barquicenter: 'Encargado Barquicenter',
   vendedor: 'Vendedor (cajero)',
   tecnico: 'Técnico',
 };
 
-export const ROLES: Rol[] = ['administrador', 'gerente', 'supervisor', 'contador', 'encargado', 'vendedor', 'tecnico'];
+export const ROLES: Rol[] = ['administrador', 'gerente', 'supervisor', 'utility', 'contador', 'encargado', ROL_ENCARGADO_BARQUICENTER, 'vendedor', 'tecnico'];
 
 /** Roles que cada quien puede asignar al crear o editar usuarios. */
 export function rolesAsignables(rol?: Rol | null): Rol[] {
   if (rol === 'administrador') return ROLES;
-  if (rol === 'gerente') return ['supervisor', 'encargado', 'vendedor', 'tecnico', 'contador'];
+  if (rol === 'gerente') return ['supervisor', 'utility', 'encargado', ROL_ENCARGADO_BARQUICENTER, 'vendedor', 'tecnico', 'contador'];
   return [];
 }
+
+export const rolesParaAlta = (rol?: Rol | null): Rol[] =>
+  rolesAsignables(rol).filter((r) => r !== 'supervisor' && r !== 'encargado' && r !== 'vendedor');
 
 /** ¿Este usuario (actor) puede editar o eliminar a otro con el rol `objetivo`? Nadie se gestiona a sí mismo. */
 export function puedeGestionarUsuario(actor?: Rol | null, objetivo?: Rol | null): boolean {
@@ -53,6 +59,7 @@ export function puedeGestionarUsuario(actor?: Rol | null, objetivo?: Rol | null)
 }
 
 export interface SesionUsuario {
+  vistaPorRol?: VistaPorRol;
   id: string;
   email: string;
   nombre: string;
@@ -87,6 +94,7 @@ export interface SuscripcionLocal {
   sede?: string | null;
   direccion?: string | null;
   telefono?: string | null;
+  cashea_habilitado?: boolean;
   subscription_status: EstadoSuscripcion;
   subscription_expires_at: string | null;
   /** true = sus empleados pueden operar ahora (ACTIVE y sin vencer) */
@@ -113,17 +121,20 @@ export const esAdministrador = (rol?: Rol | null) => rol === 'administrador';
 /** Administrador o gerente: acceso a TODOS los locales, catálogo y usuarios (los permisos de usuarios los acota `rolesAsignables`) */
 export const esGlobal = (rol?: Rol | null) => rol === 'administrador' || rol === 'gerente';
 /** Sin local asignado: ven varios locales (administrador, gerente y supervisor) o ninguno de operación (contador). */
-export const esSinLocal = (rol?: Rol | null) => esGlobal(rol) || rol === 'supervisor' || rol === 'contador';
+export const esSinLocal = (rol?: Rol | null, localId?: string | null) => puedeElegirLocal(rol, localId) || rol === 'contador';
 /** Supervisor: los permisos y los módulos del encargado, pero en TODOS los locales (sin local propio). */
 export const esSupervisor = (rol?: Rol | null) => rol === 'supervisor';
 /** Trabajan en cualquier local y eligen cuál ven en el encabezado («Todos» o uno): administrador, gerente y supervisor. */
-export const veTodosLosLocales = (rol?: Rol | null) => esGlobal(rol) || rol === 'supervisor';
+export const veTodosLosLocales = (rol?: Rol | null, localId?: string | null) =>
+  esGlobal(rol) || rol === 'supervisor' || (rol === 'utility' && !localId);
+export const puedeElegirLocal = (rol?: Rol | null, localId?: string | null): boolean =>
+  veTodosLosLocales(rol, localId) || rol === ROL_ENCARGADO_BARQUICENTER;
 /** Encargado o supervisor: los límites del encargado (sin precio de compra, sin descuentos, sin borrar ni revertir). */
-export const conLimitesDeEncargado = (rol?: Rol | null) => rol === 'encargado' || rol === 'supervisor';
+export const conLimitesDeEncargado = (rol?: Rol | null) => !!rol && rolEnLista(rol, ['encargado', 'supervisor', 'utility']);
 /** Nómina y personal: administrador, gerente y contador (de todos los locales). */
 export const puedeNomina = (rol?: Rol | null) => rol === 'administrador' || rol === 'gerente' || rol === 'contador';
-/** Registrar entradas de mercancía y devoluciones y ver el cuadre: el nivel «encargado» o superior (administrador, gerente, supervisor y encargado) */
-export const esGerencia = (rol?: Rol | null) => rol === 'administrador' || rol === 'gerente' || rol === 'supervisor' || rol === 'encargado';
+/** Registrar entradas de mercancía y devoluciones y ver las ventas del cuadre: nivel encargado o superior. */
+export const esGerencia = (rol?: Rol | null) => esGlobal(rol) || conLimitesDeEncargado(rol);
 
 const LS_SESION = 'easystem:sesion';
 // Última sesión conocida en modo servidor (para abrir el sistema sin conexión)
@@ -240,8 +251,9 @@ export const MIN_CLAVE = modoServidor ? 8 : 6;
 export function verificarSupervisorDemo(email: string | undefined, clave: string, localId: string, soloGlobal = false): { id: string; nombre: string } | null {
   const correo = (email ?? '').trim().toLowerCase();
   // Sin correo basta la contraseña: la de cualquiera que pueda autorizar en este local
-  const puedeAutorizar = (u: { rol: string; local_id?: string | null; status?: string }) =>
-    (u.status ?? 'active') === 'active' && (u.rol === 'administrador' || u.rol === 'gerente' || (!soloGlobal && (u.rol === 'supervisor' || (u.rol === 'encargado' && u.local_id === localId))));
+  const puedeAutorizar = (u: { id: string; rol: Rol; local_id?: string | null; status?: string }) =>
+    (u.status ?? 'active') === 'active' && puedeOperarLocalRestringido(localId, u.rol, u.id) &&
+    (esGlobal(u.rol) || (!soloGlobal && (puedeElegirLocal(u.rol, u.local_id) || ((u.rol === 'encargado' || u.rol === 'utility') && u.local_id === localId))));
   const u = leerUsuariosLocales().find((x) => (!correo || x.email.toLowerCase() === correo) && x.password === clave && puedeAutorizar(x));
   return u ? { id: u.id, nombre: u.nombre } : null;
 }
@@ -310,6 +322,7 @@ export async function obtenerSesionActual(): Promise<SesionUsuario | null> {
 
 /** Estado de cuenta tal como lo responde el servidor (incluye los datos del usuario). */
 interface RespuestaEstado extends EstadoCuenta {
+  vistaPorRol?: VistaPorRol;
   usuario?: {
     id: string; email: string; nombre: string; rol: Rol; local_id: string | null; status: 'active' | 'inactive';
     debe_cambiar_clave?: boolean; sesion_iniciada_en?: string; creado_en?: string;
@@ -319,7 +332,7 @@ interface RespuestaEstado extends EstadoCuenta {
 async function cargarSesionActual(): Promise<SesionUsuario | null> {
   if (modoServidor) {
     try {
-      const { usuario, ...estadoCuenta } = await api.get<RespuestaEstado>('/api/cuenta/estado');
+      const { usuario, vistaPorRol, ...estadoCuenta } = await api.get<RespuestaEstado>('/api/cuenta/estado');
       const estado = { usuario };
       if (!estado.usuario) {
         localStorage.removeItem(LS_SESION_CACHE);
@@ -327,6 +340,8 @@ async function cargarSesionActual(): Promise<SesionUsuario | null> {
       }
       estadoDeLaCarga = estadoCuenta;
       const sesion = sesionDesdePerfil(estado.usuario.id, estado.usuario);
+      fijarVistaPorRolDePagina(!!vistaPorRol);
+      if (vistaPorRol) return { ...sesion, vistaPorRol };
       // Sin conexión no se obliga a cambiar la clave (el servidor lo exige igual): la copia guardada no lleva la marca
       localStorage.setItem(LS_SESION_CACHE, JSON.stringify({ ...sesion, debe_cambiar_clave: false }));
       return sesion;
@@ -337,7 +352,7 @@ async function cargarSesionActual(): Promise<SesionUsuario | null> {
         return null;
       }
       // Sin conexión o error del servidor: última sesión conocida (el servidor niega los datos si no corresponde)
-      return leerJsonLS<SesionUsuario | null>(LS_SESION_CACHE, null);
+      return vistaPorRolActiva() ? null : leerJsonLS<SesionUsuario | null>(LS_SESION_CACHE, null);
     }
   }
 
@@ -372,9 +387,9 @@ export async function registrarUsuario(input: {
     throw new Error('Solo un administrador o gerente puede crear usuarios.');
   }
 
-  const rol = input.rol ?? 'vendedor';
-  if (!rolesAsignables(sesion?.rol).includes(rol)) {
-    throw new Error(sesion?.rol === 'gerente' ? 'Un gerente solo puede crear encargados, vendedores y técnicos.' : 'No puedes crear usuarios con ese rol.');
+  const rol = input.rol ?? (modoServidor ? 'utility' : 'vendedor');
+  if (!(modoServidor ? rolesParaAlta : rolesAsignables)(sesion?.rol).includes(rol)) {
+    throw new Error('No puedes crear usuarios con ese rol.');
   }
   const email = input.email.trim().toLowerCase();
   const nombre = input.nombre.trim();
@@ -444,6 +459,7 @@ export async function actualizarAccesoUsuario(
   if (!puedeGestionarUsuario(actor?.rol, usuario.rol)) throw new Error('No tienes permiso para modificar a este usuario.');
   if (cambios.rol && !rolesAsignables(actor?.rol).includes(cambios.rol)) throw new Error('No puedes asignar ese rol.');
   if (parche.email !== undefined && usuarios.some((u) => u.id !== id && u.email.toLowerCase() === parche.email)) throw new Error('Ya existe un usuario con ese correo.');
+  if (usuario.rol === 'utility' && (!parche.rol || parche.rol === 'utility')) delete parche.local_id;
   Object.assign(usuario, parche);
   guardarUsuariosLocales(usuarios);
 }
@@ -611,8 +627,8 @@ export async function obtenerEstadoCuenta(): Promise<EstadoCuenta> {
   }
 
   if (usuario.rol === 'administrador') return { acceso: true, motivo: 'ok', ...base }; // nunca se bloquea por suscripción
-  if (usuario.rol === 'gerente' || usuario.rol === 'contador') {
-    return locales.some(localVigente) ? { acceso: true, motivo: 'ok', ...base } : { acceso: false, motivo: 'local_suspendido', ...base };
+  if (esSinLocal(usuario.rol, usuario.local_id)) {
+    return locales.some(l => (usuario.rol === 'contador' || puedeOperarLocalRestringido(l.id, usuario.rol, usuario.id)) && localVigente(l)) ? { acceso: true, motivo: 'ok', ...base } : { acceso: false, motivo: 'local_suspendido', ...base };
   }
   return local && localVigente(local) ? { acceso: true, motivo: 'ok', ...base } : { acceso: false, motivo: 'local_suspendido', ...base };
 }
@@ -665,7 +681,7 @@ function iniciarVigilanciaCuenta() {
  * cada página (vía DashboardLayout). Redirige a /login si no hay sesión, a
  * /subscription-suspended si el local del usuario está suspendido, o a "/" si la
  * página exige un rol (lista `roles`) que el usuario no tiene. El contador solo entra a las páginas que lo listan
- * en `roles` (la nómina): al iniciar sesión cae directo en /payroll.
+ * en `roles`: al iniciar sesión cae directo en /payroll.
  */
 export async function protegerPagina(opciones?: { roles?: Rol[] }): Promise<SesionUsuario> {
   const sesion = await obtenerSesionActual();
@@ -686,26 +702,26 @@ export async function protegerPagina(opciones?: { roles?: Rol[] }): Promise<Sesi
   if (sesion.debe_cambiar_clave) throw new Error('EASYSTEM_REDIRECT');
 
   const roles = opciones?.roles;
-  // El contador solo trabaja en la nómina: cualquier otra página lo lleva allí
+  // La nómina sigue siendo la página de inicio del contador.
   if (sesion.rol === 'contador' && !roles?.includes('contador')) {
     window.location.href = '/payroll';
     throw new Error('EASYSTEM_REDIRECT');
   }
 
-  // El técnico (acceso mínimo) solo trabaja en Servicio técnico: cualquier otra página lo lleva allí
+  // Servicio técnico sigue siendo la página de inicio del técnico.
   if (sesion.rol === 'tecnico' && !roles?.includes('tecnico')) {
     window.location.href = '/servicio-tecnico';
     throw new Error('EASYSTEM_REDIRECT');
   }
 
-  if (roles && roles.length > 0 && !roles.includes(sesion.rol)) {
+  if (roles && roles.length > 0 && !rolEnLista(sesion.rol, roles)) {
     window.location.href = '/';
     throw new Error('EASYSTEM_REDIRECT');
   }
 
   iniciarVigilanciaCuenta();
   iniciarTiempoReal();
-  iniciarLatidos();
+  if (!sesion.vistaPorRol) iniciarLatidos();
   return sesion;
 }
 
@@ -736,6 +752,7 @@ export async function listarSuscripciones(): Promise<SuscripcionLocal[]> {
     sede: l.sede ?? null,
     direccion: l.direccion ?? null,
     telefono: l.telefono ?? null,
+    cashea_habilitado: l.cashea_habilitado ?? false,
     subscription_status: l.subscription_status ?? 'ACTIVE',
     subscription_expires_at: l.subscription_expires_at ?? null,
     vigente: localVigente(l),

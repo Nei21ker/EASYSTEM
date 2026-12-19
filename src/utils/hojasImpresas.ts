@@ -200,7 +200,7 @@ interface DatosHojaInventario {
   impresoPor?: string;
 }
 
-function cabeceraInventario(d: DatosHojaInventario, subtitulo: string, sello: string): string {
+function cabeceraInventario(d: DatosHojaInventario, subtitulo: string, sello: string, mostrarExistencias = true): string {
   const cuando = fechaHora(d.ahora ?? new Date());
   return `
 <div class="hi-cab">
@@ -209,7 +209,7 @@ function cabeceraInventario(d: DatosHojaInventario, subtitulo: string, sello: st
 </div>
 <table class="hi-meta"><tbody>
   <tr><td><strong>Local:</strong></td><td>${escapar(d.local)}</td></tr>
-  <tr><td><strong>Existencias del sistema al:</strong></td><td>${escapar(cuando)}</td></tr>
+  ${mostrarExistencias ? `<tr><td><strong>Existencias del sistema al:</strong></td><td>${escapar(cuando)}</td></tr>` : ''}
   <tr><td><strong>Fecha del conteo:</strong></td><td>____ / ____ / ________</td></tr>
 </tbody></table>`;
 }
@@ -223,28 +223,28 @@ function pieInventario(d: DatosHojaInventario): string {
 <p class="hi-pie">Impreso el ${escapar(fechaHora(d.ahora ?? new Date()))}${d.impresoPor ? ` por ${escapar(d.impresoPor)}` : ''}. No incluye piezas en tránsito ni dadas de baja. Si el sistema cambió después de imprimir (ventas, ingresos), la hoja ya no refleja esos movimientos.</p>`;
 }
 
-/** Hoja por producto: una línea por producto con lo que dice el sistema y espacio para anotar lo contado y la diferencia. */
+/** Hoja por producto con espacio para el conteo físico y, cuando corresponde, el stock del sistema. */
 export function htmlInventarioPorProducto(d: DatosHojaInventario & { filas: FilaInventario[]; mostrarExistencias?: boolean }): string {
   const mostrar = d.mostrarExistencias ?? true;
-  const cab = cabeceraInventario(d, 'por producto', 'CONTEO');
-  if (d.filas.length === 0) return `${cab}<p>No hay productos con existencias para contar en este local.</p>${pieInventario(d)}`;
+  const cab = cabeceraInventario(d, 'por producto', 'CONTEO', mostrar);
+  if (d.filas.length === 0) return `${cab}<p>No hay productos para contar con los filtros seleccionados.</p>${pieInventario(d)}`;
   const total = d.filas.reduce((s, f) => s + f.stock, 0);
   const cuerpo = agruparPorCategoria(d.filas)
     .map((g) => {
       const subtotal = g.filas.reduce((s, f) => s + f.stock, 0);
       return `
-<h2>${escapar(g.categoria)} (${g.filas.length} ${g.filas.length === 1 ? 'producto' : 'productos'})</h2>
+<h2>${escapar(g.categoria)}${mostrar ? ` (${g.filas.length} ${g.filas.length === 1 ? 'producto' : 'productos'})` : ''}</h2>
 <table>
-  <thead><tr><th>Código</th><th>Producto</th>${mostrar ? '<th class="hi-der">En sistema</th>' : ''}<th class="hi-ancho">Contado</th>${mostrar ? '<th class="hi-ancho">Diferencia</th>' : ''}</tr></thead>
+  <thead><tr>${mostrar ? '<th>Código</th>' : ''}<th>Producto</th>${mostrar ? '<th class="hi-der">En sistema</th>' : ''}<th class="hi-ancho">${mostrar ? 'Contado' : 'Conteo físico'}</th>${mostrar ? '<th class="hi-ancho">Diferencia</th>' : ''}</tr></thead>
   <tbody>${g.filas
-    .map((f) => `<tr><td class="hi-cod">${escapar(f.codigo)}</td><td>${escapar(f.nombre)}</td>${mostrar ? `<td class="hi-der">${f.stock}</td>` : ''}<td class="hi-blanco"></td>${mostrar ? '<td class="hi-blanco"></td>' : ''}</tr>`)
+    .map((f) => `<tr>${mostrar ? `<td class="hi-cod">${escapar(f.codigo)}</td>` : ''}<td>${escapar(f.nombre)}</td>${mostrar ? `<td class="hi-der">${f.stock}</td>` : ''}<td class="hi-blanco"></td>${mostrar ? '<td class="hi-blanco"></td>' : ''}</tr>`)
     .join('')}
   ${mostrar ? `<tr class="hi-subtotal"><td colspan="2"><strong>Subtotal ${escapar(g.categoria)}</strong></td><td class="hi-der"><strong>${subtotal}</strong></td><td></td><td></td></tr>` : ''}</tbody>
 </table>`;
     })
     .join('');
   return `${cab}
-<p><strong>Productos:</strong> ${d.filas.length}${mostrar ? ` &nbsp;·&nbsp; <strong>Total de unidades:</strong> ${total}` : ''}</p>
+${mostrar ? `<p><strong>Productos:</strong> ${d.filas.length} &nbsp;·&nbsp; <strong>Total de unidades:</strong> ${total}</p>` : ''}
 ${cuerpo}
 ${pieInventario(d)}`;
 }

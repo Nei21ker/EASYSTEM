@@ -190,6 +190,15 @@
   }) as EventListener);
 
   void inventoryService.obtenerContextoLocal().then(async (contexto) => {
+    alCambiarDatos(['productos', 'inventario_local'], async () => {
+      productos = await inventoryService.listarProductos();
+      cargado = true;
+      const categoria = selectCategoria.value;
+      poblarFiltros();
+      selectCategoria.value = categoria;
+      actualizar();
+    }, undefined, contexto?.local?.id);
+
     compacto = usaInicioCompacto(contexto?.local?.id, contexto?.sesion.rol);
     if (compacto) {
       document.getElementById('qs-titulo')?.classList.add('hidden');
@@ -211,16 +220,6 @@
     } catch {
       falloCatalogo = true;
     }
-    actualizar();
-  });
-
-  // Actualización en vivo (otro dispositivo vendió o ingresó mercancía): se conserva lo que el usuario tenga filtrado
-  alCambiarDatos(['productos', 'inventario_local'], async () => {
-    productos = await inventoryService.listarProductos();
-    cargado = true;
-    const categoria = selectCategoria.value;
-    poblarFiltros();
-    selectCategoria.value = categoria;
     actualizar();
   });
 </script>

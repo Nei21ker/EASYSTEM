@@ -1,5 +1,7 @@
 import { api } from '../api';
-import type { FilaAltaRapida, InventarioLocal, Producto, ProductoCreadoRapido, ProductoConRelaciones, ProductoStockBajo } from '../../types/database.types';
+import type { ExistenciasConfirmadas } from '../../utils/retiroLocal';
+import type { CambioPrecioCaja, GrupoPrecioFijoBs, MonedaPrecio, PrecioGuardadoCaja } from '../../utils/precioBs';
+import type { FilaAltaRapida, InventarioLocal, Producto, ProductoCantidadCashea, ProductoCreadoRapido, ProductoConRelaciones, ProductoStockBajo } from '../../types/database.types';
 
 /** Producto del catálogo con su stock en cada local que lo maneja (el servidor entrega solo los locales del usuario). */
 export type ProductoConInventario = ProductoConRelaciones & { inventario: InventarioLocal[] };
@@ -23,8 +25,13 @@ export async function obtenerProductoPorCodigoBarras(codigoBarras: string): Prom
   return (await api.get<{ producto: ProductoConInventario | null }>(`/api/productos/por-codigo/${encodeURIComponent(codigoBarras)}`)).producto;
 }
 
-export async function listarProductosStockBajo(localId?: string | null): Promise<ProductoStockBajo[]> {
-  return api.get<ProductoStockBajo[]>('/api/productos/stock-bajo', { localId });
+export async function buscarProductoCantidadCashea(codigo: string, cajaCashea: string): Promise<ProductoCantidadCashea | null> {
+  const respuesta = await api.get<{ resultado: ProductoCantidadCashea | null }>(`/api/productos/por-codigo/${encodeURIComponent(codigo)}`, { cajaCashea });
+  return respuesta.resultado;
+}
+
+export async function listarProductosStockBajo(localId?: string | null, campana?: import('../../utils/alertasStock').ConsultaCampanaStock): Promise<ProductoStockBajo[]> {
+  return api.get<ProductoStockBajo[]>('/api/productos/stock-bajo', { localId, campana });
 }
 
 export async function crearProducto(producto: DatosProducto): Promise<Producto> {
@@ -48,9 +55,19 @@ export async function eliminarProductosLote(ids: string[]): Promise<ResultadoEli
   return api.post<ResultadoEliminacion>('/api/productos/eliminar-lote', { ids });
 }
 
+export type ResultadoRetiroLocal = ResultadoEliminacion & { unidadesRetiradas: number };
+
+export async function quitarProductosDelLocal(localId: string, ids: string[], existencias: ExistenciasConfirmadas[]): Promise<ResultadoRetiroLocal> {
+  return api.post<ResultadoRetiroLocal>('/api/productos/quitar-del-local', { localId, ids, existencias });
+}
+
 /** Pone el mismo precio (en $ o fijo en Bs) a muchos productos de una vez. */
-export async function cambiarPreciosLote(ids: string[], moneda: 'USD' | 'BS', precio: number): Promise<{ actualizados: number; precio_venta: number }> {
-  return api.post<{ actualizados: number; precio_venta: number }>('/api/productos/precios-lote', { ids, moneda, precio });
+export function guardarPreciosDeCaja(moneda: MonedaPrecio, preciosCaja: CambioPrecioCaja[]): Promise<PrecioGuardadoCaja[]> {
+  return api.post<PrecioGuardadoCaja[]>('/api/productos/precios-lote', { moneda, preciosCaja });
+}
+
+export async function cambiarPreciosLote(ids: string[], moneda: 'USD' | 'BS', precio: number, grupoBs?: GrupoPrecioFijoBs): Promise<{ actualizados: number; precio_venta: number }> {
+  return api.post<{ actualizados: number; precio_venta: number }>('/api/productos/precios-lote', { ids, moneda, precio, grupoBs });
 }
 
 /** Carga inicial del Local Servicio Técnico: fija la cantidad de un producto sin foto o sin precio, sin dejar movimientos. */

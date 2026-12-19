@@ -3,6 +3,9 @@
 
 import type { UnidadProducto } from '../types/database.types';
 
+export const detalleUnidadDeOtroLocal = (codigo: string, local?: string) =>
+  `La pieza ${codigo} pertenece a ${local ? `«${local}»` : 'otro local'}.`;
+
 export interface AlertaUnidad {
   /** Frase corta y clara, para el título de la alerta */
   titulo: string;
@@ -31,7 +34,7 @@ export function alertaUnidadNoVendible(unidad: UnidadProducto | null, codigo: st
   if (localActivoId && unidad.local_id !== localActivoId) {
     return {
       titulo: 'Esa pieza es de otro local',
-      detalle: `La pieza ${codigo} pertenece a otro local: no se puede vender desde este.`,
+      detalle: detalleUnidadDeOtroLocal(codigo, unidad.local_nombre),
     };
   }
   switch (unidad.estado) {

@@ -6,6 +6,33 @@ import type { MonedaPrecio, Producto } from '../types/database.types';
 
 export type { MonedaPrecio };
 
+export interface GrupoPrecioFijoBs {
+  localId: string;
+  precioActual: number;
+}
+
+export interface CambioPrecioCaja {
+  id: string;
+  precio: number;
+}
+
+export type PrecioGuardadoCaja = Pick<Producto, 'id' | 'precio_venta' | 'moneda_precio' | 'precio_bs'>;
+export const LIMITE_PRECIOS_CAJA = 50;
+
+export function normalizarPreciosCaja(moneda: MonedaPrecio, cambios: CambioPrecioCaja[]): CambioPrecioCaja[] {
+  if (!esMonedaPrecio(moneda) || !cambios.length || cambios.length > LIMITE_PRECIOS_CAJA ||
+      new Set(cambios.map(({ id }) => id)).size !== cambios.length) {
+    throw new Error('Revisa la lista de productos que vas a actualizar.');
+  }
+  return cambios.map(({ id, precio }) => {
+    const normalizado = normalizarPrecioBs(precio);
+    if (!Number.isFinite(normalizado) || normalizado <= 0 || (moneda === 'BS' && errorPrecioBs(precio))) {
+      throw new Error('Escribe un precio válido mayor a 0 para cada producto.');
+    }
+    return { id, precio: normalizado };
+  });
+}
+
 /** Tope razonable para un precio en bolívares (evita un cero de más al teclear). */
 export const PRECIO_BS_MAXIMO = 100_000_000;
 
@@ -53,6 +80,16 @@ export const textoPrecioCampo = (n: number): string => String(n).replace('.', ',
 
 /** ¿El producto tiene su precio fijado en bolívares? */
 export const tienePrecioEnBs = (p: Pick<Producto, 'moneda_precio' | 'precio_bs'>): boolean => p.moneda_precio === 'BS' && (p.precio_bs ?? 0) > 0;
+
+export function contarPreciosFijosBs(productos: Pick<Producto, 'moneda_precio' | 'precio_bs'>[]): [precio: number, cantidad: number][] {
+  const conteo = new Map<number, number>();
+  for (const producto of productos) {
+    if (!tienePrecioEnBs(producto)) continue;
+    const precio = producto.precio_bs!;
+    conteo.set(precio, (conteo.get(precio) ?? 0) + 1);
+  }
+  return [...conteo].sort(([a], [b]) => a - b);
+}
 
 /** Precio en bolívares de un producto: el fijo si lo tiene, o el de dólares convertido con la tasa (null si falta la tasa). */
 export function precioEnBolivares(p: Pick<Producto, 'moneda_precio' | 'precio_bs' | 'precio_venta'>, tasa: number | null | undefined): number | null {

@@ -8,5 +8,5 @@ export async function obtenerUltimaTasa(): Promise<TasaCambio | null> {
 
 /** Quién registra (registrado_por) lo pone el servidor con la sesión. */
 export async function insertarTasa(tasa: NuevaTasa): Promise<TasaCambio> {
-  return api.post<TasaCambio>('/api/tasas', { fecha: tasa.fecha, tasa: tasa.tasa, registrado_nombre: tasa.registrado_nombre ?? null });
+  return api.post<TasaCambio>('/api/tasas', { fecha: tasa.fecha, tasa: tasa.tasa, registrado_nombre: tasa.registrado_nombre ?? null, corregir_oficial: tasa.corregir_oficial });
 }

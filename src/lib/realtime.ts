@@ -1,7 +1,7 @@
 // Actualización en vivo entre dispositivos: cuando alguien registra una venta, ingresa mercancía, paga la nómina,
 // cambia la tasa, etc., las demás pantallas abiertas se actualizan solas, sin recargar la página.
 //
-// En modo servidor se consulta GET /api/cambios cada 10 s (solo con la pestaña visible y con actividad reciente; ver
+// En modo servidor se consulta GET /api/cambios cada 30 s (solo con la pestaña visible y con actividad reciente; ver
 // src/lib/sondeo.ts). El servidor devuelve únicamente las versiones de lo que el rol puede leer (un vendedor no se
 // entera de la nómina, por ejemplo). Los datos del aviso se ignoran: solo se usa "qué tabla cambió" para volver a pedir
 // la información con las funciones de siempre (inventoryService/auth), así que nada nuevo viaja ni se guarda.
@@ -41,17 +41,23 @@ export const TABLAS_TIEMPO_REAL = [
   'promotores',
   'inversiones',
   'proveedores',
+  'deudas_proveedores',
 ] as const;
 
 /** Cada cuánto se pregunta por cambios con la pantalla visible y activa. */
-export const INTERVALO_SONDEO_MS = 10_000;
+export const INTERVALO_SONDEO_MS = 30_000;
 
 export const EVENTO_DATOS = 'easystem:datos-cambiaron';
 
 let iniciado = false;
 
-function emitir(tabla: string) {
-  window.dispatchEvent(new CustomEvent(EVENTO_DATOS, { detail: { tabla } }));
+interface AvisoCambio {
+  tabla: string;
+  locales?: readonly (string | null)[];
+}
+
+function emitir(tabla: string, locales?: AvisoCambio['locales']) {
+  window.dispatchEvent(new CustomEvent<AvisoCambio>(EVENTO_DATOS, { detail: { tabla, locales } }));
 }
 
 /** Empieza a escuchar los cambios (una sola vez por carga de página). Es seguro llamarla varias veces. */
@@ -86,8 +92,6 @@ export function iniciarTiempoReal() {
     consultar: async () => (await api.get<{ versiones: VersionCambio[] }>('/api/cambios')).versiones,
     emitir,
     visible: () => document.visibilityState === 'visible',
-    // Cada consulta es una petición del Worker (el plan gratuito permite 100.000 al día): 10 s con varias cajas abiertas
-    // cuesta la mitad que 5 s y sigue siendo "casi en vivo"
     intervaloMs: INTERVALO_SONDEO_MS,
   });
   sondeo.iniciar();
@@ -110,7 +114,7 @@ export function iniciarTiempoReal() {
  * Agrupa avisos seguidos (`esperaMs`) y, si una recarga está en curso, encola una sola más.
  * Devuelve una función para dejar de escuchar.
  */
-export function alCambiarDatos(tablas: readonly string[], recargar: () => void | Promise<void>, esperaMs = 600): () => void {
+export function alCambiarDatos(tablas: readonly string[], recargar: () => void | Promise<void>, esperaMs = 600, localId?: string): () => void {
   iniciarTiempoReal();
 
   let temporizador: number | undefined;
@@ -137,8 +141,9 @@ export function alCambiarDatos(tablas: readonly string[], recargar: () => void |
   };
 
   const oyente = (e: Event) => {
-    const tabla = (e as CustomEvent<{ tabla: string }>).detail?.tabla;
-    if (tabla !== '*' && !tablas.includes(tabla)) return;
+    const aviso = (e as CustomEvent<AvisoCambio>).detail;
+    if (!aviso || (aviso.tabla !== '*' && !tablas.includes(aviso.tabla))) return;
+    if (localId && aviso.locales && !aviso.locales.includes(null) && !aviso.locales.includes(localId)) return;
     window.clearTimeout(temporizador);
     temporizador = window.setTimeout(ejecutar, esperaMs);
   };

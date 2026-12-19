@@ -9,7 +9,7 @@ import CamaraEscaner from '../components/CamaraEscaner.astro';
 <DashboardLayout
   titulo="Servicio técnico"
   subtitulo="Recepción de equipos, reparaciones, cobro y pago a técnicos"
-  roles={['administrador', 'gerente', 'supervisor', 'encargado', 'vendedor', 'tecnico']}
+  roles={['administrador', 'gerente', 'supervisor', 'utility', 'encargado', 'vendedor', 'tecnico']}
 >
   <div class="space-y-4">
     <!-- Aviso: este módulo es del local de servicio técnico -->
@@ -443,7 +443,7 @@ import CamaraEscaner from '../components/CamaraEscaner.astro';
       $('st-contenido').classList.add('hidden');
       $('st-sin-local').classList.remove('hidden');
       $('st-sin-local-texto').textContent =
-        veTodosLosLocales(contexto.sesion.rol)
+        veTodosLosLocales(contexto.sesion.rol, contexto.sesion.local_id)
           ? 'Elige el Local Servicio Técnico en el selector del encabezado para recibir equipos y registrar reparaciones.'
           : 'Tu local no maneja órdenes de servicio técnico.';
       return;

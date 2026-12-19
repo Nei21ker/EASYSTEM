@@ -1,8 +1,9 @@
 import { api } from '../api';
 import type { MovimientoInventario, TipoMovimiento } from '../../types/database.types';
+import type { FiltroHistorialMovimientos } from '../../utils/movimientos';
 
 export type MovimientoConProducto = MovimientoInventario & {
-  producto?: { nombre: string; codigo_barras: string } | null;
+  producto?: { nombre: string; codigo_barras: string; referencia?: string | null } | null;
   /** Nombre del local donde se movió el stock */
   local?: { nombre: string } | null;
 };
@@ -11,8 +12,8 @@ export type MovimientoConProducto = MovimientoInventario & {
 const MAX_MOVIMIENTOS_LOTE = 50;
 const MAX_UNIDADES_LOTE = 500;
 
-export async function listarMovimientosRecientes(limite = 20, localId?: string | null): Promise<MovimientoConProducto[]> {
-  return api.get<MovimientoConProducto[]>('/api/movimientos', { limite, localId });
+export async function listarMovimientosRecientes(limite = 20, localId?: string | null, filtros: FiltroHistorialMovimientos = {}): Promise<MovimientoConProducto[]> {
+  return api.get<MovimientoConProducto[]>('/api/movimientos', { limite, localId, ...filtros });
 }
 
 interface ResultadoMovimiento {

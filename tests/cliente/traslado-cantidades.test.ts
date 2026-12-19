@@ -55,6 +55,21 @@ async function preparar(s: Awaited<ReturnType<typeof admin>>) {
 }
 
 describe('demo: traslado por cantidad', () => {
+  it('el traslado directo acredita las piezas y las cantidades sin otro paso', async () => {
+    const s = await admin();
+    const { a, c, stock } = await preparar(s);
+    const piezas = await s.listarUnidades({ productoId: a.id, estado: 'DISPONIBLE', localId: LOCAL_VIDRIOS_ID });
+    const t = await s.trasladarMercancia({
+      origenLocalId: LOCAL_VIDRIOS_ID, destinoLocalId: LOCAL_ACCESORIOS_ID,
+      codigos: [piezas[0].codigo], cantidades: [{ producto_id: c.id, cantidad: 7 }],
+    });
+    expect(t).toMatchObject({ estado: 'RECIBIDO', cantidades: [{ recibida: 7 }] });
+    expect(await stock(a.id, LOCAL_VIDRIOS_ID)).toBe(2);
+    expect(await stock(a.id, LOCAL_ACCESORIOS_ID)).toBe(1);
+    expect(await stock(c.id, LOCAL_VIDRIOS_ID)).toBe(13);
+    expect(await stock(c.id, LOCAL_ACCESORIOS_ID)).toBe(7);
+  });
+
   it('despachar saca del origen y deja la mercancía en tránsito; recibir total la suma al destino', async () => {
     const s = await admin();
     const { c, stock } = await preparar(s);

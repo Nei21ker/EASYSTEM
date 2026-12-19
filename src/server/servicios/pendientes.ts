@@ -169,6 +169,7 @@ export async function cerrarPendiente(env: Entorno, sesion: Sesion, id: string, 
           tipo: 'SALIDA' as const,
           cantidad: i.cantidad,
           localId: pendiente.local_id,
+          unidadCodigos: i.unidades,
           motivo: `Mercancía de promotor cobrada${pendiente.promotor_nombre ? ` (${pendiente.promotor_nombre})` : ''}`,
         }))
       );
@@ -311,8 +312,7 @@ export function sentenciasComisionPromotor(
              updated_at = excluded.updated_at`
         )
         .bind(nuevoId(), p.cedula, p.nombrePropio, p.apellido, p.telefono, p.banco, sesion.nombre, marca, marca),
-      // El promotor queda también en la lista del local donde se vendió (selector del cobro con precio de promotor)
-      db.prepare('INSERT OR IGNORE INTO promotor_locales (promotor_id, local_id) SELECT id, ? FROM promotores WHERE cedula = ?').bind(d.localId, p.cedula)
+      ...sentenciasCambio(db, ['promotores'], null)
     );
   }
   sentencias.push(
@@ -322,7 +322,7 @@ export function sentenciasComisionPromotor(
          VALUES (?, ?, 'COMISION', (SELECT id FROM promotores WHERE cedula = ?), ?, ?, ?, ?, ?, ?, ?, (SELECT folio FROM ventas WHERE id = ?), ?, ?, ?)`
       )
       .bind(nuevoId(), d.localId, p.cedula, p.cedula, p.nombre, p.telefono, p.banco, d.descripcion.slice(0, 500), d.comision, d.ventaId, d.ventaId, sesion.userId, sesion.nombre, marca),
-    ...sentenciasCambio(db, p.cedula ? ['pendientes', 'promotores'] : ['pendientes'], d.localId)
+    ...sentenciasCambio(db, ['pendientes'], d.localId)
   );
   return sentencias;
 }

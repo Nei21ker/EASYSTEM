@@ -1,0 +1,220 @@
+---
+const campo = 'w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white';
+const etiqueta = 'block space-y-1 text-sm font-medium';
+const botonPrimario = 'bg-marca rounded-lg px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50';
+---
+
+<section aria-label="Deudas a proveedores" class="space-y-4">
+  <header class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <h2 class="text-sm font-semibold">Deudas a proveedores</h2>
+    <button id="pv-nueva" type="button" class={botonPrimario} disabled>+ Registrar deuda</button>
+  </header>
+  <p id="pv-estado" role="status" class="hidden rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300"></p>
+  <p id="pv-error" role="alert" class="hidden rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"></p>
+  <button id="pv-reintentar" type="button" class="hidden rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold dark:border-slate-700">Volver a cargar</button>
+  <p id="pv-vacio" class="hidden rounded-xl border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">No hay deudas de proveedores registradas.</p>
+  <p id="pv-cargando" role="status" class="hidden px-4 py-4 text-center text-sm text-slate-500 dark:text-slate-400">Cargando deudas…</p>
+  <div id="pv-lista" class="grid gap-3 xl:grid-cols-2"></div>
+</section>
+
+<dialog id="pv-dialogo" aria-labelledby="pv-titulo" class="m-auto max-h-[90dvh] w-[min(94vw,28rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+  <form id="pv-form" class="space-y-4">
+    <div>
+      <h2 id="pv-titulo" class="text-base font-semibold"></h2>
+      <p id="pv-resumen-abono" class="mt-1 hidden text-sm text-slate-600 dark:text-slate-300"></p>
+    </div>
+    <fieldset id="pv-campos-deuda" class="space-y-3">
+      <label class={etiqueta}><span>Proveedor</span><input id="pv-nombre" class={campo} type="text" maxlength="120" autocomplete="off" required /></label>
+      <label class={etiqueta}><span>Local</span><select id="pv-local" class={campo} required></select></label>
+    </fieldset>
+    <div class="grid gap-3 sm:grid-cols-2">
+      <label class={etiqueta}>
+        <span id="pv-etiqueta-monto">Monto ($)</span>
+        <input id="pv-monto" class={campo} type="number" inputmode="decimal" min="0.01" max="1000000" step="0.01" required />
+      </label>
+      <label class={etiqueta}><span>Fecha</span><input id="pv-fecha" class={campo} type="date" required /></label>
+    </div>
+    <p id="pv-form-error" role="alert" class="hidden text-sm text-red-700 dark:text-red-300"></p>
+    <div class="flex flex-wrap justify-end gap-2">
+      <button id="pv-cancelar" type="button" class="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold dark:border-slate-700">Cancelar</button>
+      <button id="pv-guardar" type="submit" class={botonPrimario}>Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+  import * as inventario from '../../lib/inventoryService';
+  import { puedeElegirLocal } from '../../lib/auth';
+  import { localVigente } from '../../lib/constantes-locales';
+  import { alCambiarDatos } from '../../lib/realtime';
+  import type { DeudaProveedor } from '../../types/proveedores';
+  import type { ContextoLocal } from '../../stores/local';
+  import { formatearMoneda } from '../../utils/format';
+  import { horaCaracas } from '../../utils/nominaSemanal';
+  import { escaparHtml } from '../../utils/productosUI';
+
+  const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+  const lista = $('pv-lista');
+  const botonNueva = $<HTMLButtonElement>('pv-nueva');
+  const dialogo = $<HTMLDialogElement>('pv-dialogo');
+  const form = $<HTMLFormElement>('pv-form');
+  const cancelar = $<HTMLButtonElement>('pv-cancelar');
+  const guardar = $<HTMLButtonElement>('pv-guardar');
+  const camposDeuda = $<HTMLFieldSetElement>('pv-campos-deuda');
+  const campoNombre = $<HTMLInputElement>('pv-nombre');
+  const campoLocal = $<HTMLSelectElement>('pv-local');
+  const campoMonto = $<HTMLInputElement>('pv-monto');
+  const campoFecha = $<HTMLInputElement>('pv-fecha');
+  const visible = () => !$('pd-panel-proveedores').classList.contains('hidden');
+  let contexto: ContextoLocal | null = null;
+  let deudas: DeudaProveedor[] = [];
+  let cargando = false;
+  let actualizar = true;
+  let guardando = false;
+  let abonando: DeudaProveedor | null = null;
+  let intento: { clave: string; id: string } | null = null;
+
+  const moneda = (centavos: number) => formatearMoneda(centavos / 100);
+  const atributo = (valor: string) => escaparHtml(valor).replace(/"/g, '&quot;');
+  const formatoFecha = new Intl.DateTimeFormat('es-VE', { dateStyle: 'medium', timeZone: 'UTC' });
+  const fechaTexto = (fecha: string) => formatoFecha.format(new Date(`${fecha}T00:00:00Z`));
+  const mensaje = (err: unknown, respaldo: string) => err instanceof Error ? err.message : respaldo;
+
+  function avisar(id: string, texto = '') {
+    const nodo = $(id);
+    nodo.textContent = texto;
+    nodo.classList.toggle('hidden', !texto);
+  }
+
+  function pintar(abrirAbonos?: string) {
+    const abiertos = new Set(Array.from(lista.querySelectorAll<HTMLDetailsElement>('details[open]'), (detalle) => detalle.dataset.historial));
+    if (abrirAbonos) abiertos.add(abrirAbonos);
+    const ordenadas = [...deudas].sort((a, b) => Number(a.saldo_centavos === 0) - Number(b.saldo_centavos === 0) || a.fecha.localeCompare(b.fecha));
+    const locales = new Map(contexto?.locales.map((local) => [local.id, local.nombre]));
+    lista.innerHTML = ordenadas.map((deuda) => {
+      const local = locales.get(deuda.local_id);
+      const abonos = deuda.abonos.map((abono) => `<li class="flex justify-between gap-4 py-2"><time datetime="${atributo(abono.fecha)}">${escaparHtml(fechaTexto(abono.fecha))}</time><span class="font-semibold tabular-nums">${moneda(abono.monto_centavos)}</span></li>`).join('');
+      return `<article class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 class="break-words font-semibold">${escaparHtml(deuda.nombre)}</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400"><time datetime="${atributo(deuda.fecha)}">${escaparHtml(fechaTexto(deuda.fecha))}</time>${local ? ` · ${escaparHtml(local)}` : ''}</p>
+          </div>
+          ${deuda.saldo_centavos === 0 ? '<span class="rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300">Pagada</span>' : `<button type="button" data-abonar="${atributo(deuda.id)}" class="rounded-lg border border-brand-300 px-3 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-50 dark:border-brand-500/50 dark:text-brand-300 dark:hover:bg-brand-500/10">Abonar</button>`}
+        </div>
+        <dl class="my-3 grid grid-cols-2 gap-3 text-sm">
+          <div><dt class="text-xs text-slate-500 dark:text-slate-400">Deuda original</dt><dd class="tabular-nums">${moneda(deuda.monto_centavos)}</dd></div>
+          <div><dt class="text-xs text-slate-500 dark:text-slate-400">Saldo pendiente</dt><dd class="font-semibold tabular-nums">${moneda(deuda.saldo_centavos)}</dd></div>
+        </dl>
+        ${abonos ? `<details data-historial="${atributo(deuda.id)}" ${abiertos.has(deuda.id) ? 'open' : ''} class="border-t border-slate-100 pt-3 text-sm dark:border-slate-800"><summary class="cursor-pointer font-medium">Abonos (${deuda.abonos.length})</summary><ul class="mt-1 divide-y divide-slate-100 dark:divide-slate-800">${abonos}</ul></details>` : '<p class="text-xs text-slate-500 dark:text-slate-400">Sin abonos registrados.</p>'}
+      </article>`;
+    }).join('');
+    $('pv-vacio').classList.toggle('hidden', ordenadas.length > 0);
+  }
+
+  async function cargar() {
+    if (cargando || guardando || !actualizar || !visible()) return;
+    cargando = true;
+    actualizar = false;
+    lista.setAttribute('aria-busy', 'true');
+    $('pv-cargando').classList.remove('hidden');
+    $('pv-reintentar').classList.add('hidden');
+    avisar('pv-error');
+    try {
+      contexto ??= await inventario.obtenerContextoLocal();
+      if (!contexto) return;
+      const { locales: visibles, local: activo, sesion } = contexto;
+      const variosLocales = puedeElegirLocal(sesion.rol, sesion.local_id);
+      const locales = visibles.filter((local) => localVigente(local) && (variosLocales || activo?.id === local.id));
+      campoLocal.replaceChildren(new Option('Selecciona un local', ''), ...locales.map((local) => new Option([local.sede, local.nombre].filter(Boolean).join(' · '), local.id)));
+      if (activo && locales.some((local) => local.id === activo.id)) campoLocal.value = activo.id;
+      else if (locales.length === 1) campoLocal.value = locales[0].id;
+      botonNueva.disabled = locales.length === 0;
+      deudas = await inventario.listarDeudasProveedores();
+      pintar();
+    } catch (err) {
+      actualizar = true;
+      avisar('pv-error', mensaje(err, 'No se pudieron cargar las deudas.'));
+      $('pv-reintentar').classList.remove('hidden');
+    } finally {
+      cargando = false;
+      lista.setAttribute('aria-busy', 'false');
+      $('pv-cargando').classList.add('hidden');
+    }
+  }
+
+  function abrir(deuda: DeudaProveedor | null) {
+    abonando = deuda;
+    intento = null;
+    const esAbono = !!deuda;
+    const hoy = horaCaracas();
+    $('pv-titulo').textContent = esAbono ? 'Registrar abono' : 'Registrar deuda';
+    avisar('pv-resumen-abono', deuda ? `${deuda.nombre} · Saldo pendiente ${moneda(deuda.saldo_centavos)}` : '');
+    avisar('pv-form-error');
+    camposDeuda.disabled = esAbono;
+    camposDeuda.classList.toggle('hidden', esAbono);
+    campoNombre.value = '';
+    campoMonto.value = '';
+    campoMonto.max = String(deuda ? deuda.saldo_centavos / 100 : 1_000_000);
+    $('pv-etiqueta-monto').textContent = esAbono ? 'Monto del abono ($)' : 'Monto de la deuda ($)';
+    campoFecha.min = deuda?.fecha ?? '';
+    campoFecha.max = hoy;
+    campoFecha.value = hoy;
+    guardar.textContent = esAbono ? 'Guardar abono' : 'Guardar deuda';
+    dialogo.showModal();
+    (esAbono ? campoMonto : campoNombre).focus();
+  }
+
+  botonNueva.addEventListener('click', () => abrir(null));
+  $('pv-reintentar').addEventListener('click', () => void cargar());
+  lista.addEventListener('click', (e) => {
+    const id = (e.target as HTMLElement).closest<HTMLElement>('[data-abonar]')?.dataset.abonar;
+    const deuda = deudas.find((d) => d.id === id);
+    if (deuda && deuda.saldo_centavos > 0) abrir(deuda);
+  });
+  cancelar.addEventListener('click', () => dialogo.close());
+  dialogo.addEventListener('cancel', (e) => { if (guardando) e.preventDefault(); });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (guardando) return;
+    const fecha = campoFecha.value;
+    const monto = campoMonto.valueAsNumber;
+    const nombre = campoNombre.value.trim();
+    const localId = campoLocal.value;
+    if (!abonando && !nombre) {
+      avisar('pv-form-error', 'Escribe el nombre del proveedor.');
+      campoNombre.focus();
+      return;
+    }
+    const clave = JSON.stringify([abonando?.id, localId, nombre, monto, fecha]);
+    if (!intento || intento.clave !== clave) intento = { clave, id: crypto.randomUUID() };
+    guardando = true;
+    guardar.disabled = cancelar.disabled = true;
+    avisar('pv-form-error');
+    try {
+      const deuda = abonando
+        ? await inventario.abonarDeudaProveedor(abonando.id, { fecha, monto, operacionId: intento.id })
+        : await inventario.registrarDeudaProveedor({ localId, nombre, monto, fecha, operacionId: intento.id });
+      deudas = [...deudas.filter((d) => d.id !== deuda.id), deuda];
+      pintar(abonando ? deuda.id : undefined);
+      avisar('pv-estado', abonando ? 'Abono registrado.' : 'Deuda registrada.');
+      dialogo.close();
+      if (abonando) (lista.querySelector('[data-historial="' + CSS.escape(deuda.id) + '"] summary') as HTMLElement | null)?.focus();
+      else botonNueva.focus();
+    } catch (err) {
+      avisar('pv-form-error', mensaje(err, 'No se pudo guardar.'));
+    } finally {
+      guardando = false;
+      guardar.disabled = cancelar.disabled = false;
+    }
+  });
+
+  alCambiarDatos(['deudas_proveedores'], () => {
+    actualizar = true;
+    if (!dialogo.open) return cargar();
+  });
+  dialogo.addEventListener('close', () => { if (actualizar) void cargar(); });
+  window.addEventListener('easystem:abrir-proveedores', () => void cargar());
+  if (visible()) void cargar();
+</script>

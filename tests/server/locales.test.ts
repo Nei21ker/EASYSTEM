@@ -61,6 +61,22 @@ describe('crearLocal', () => {
 });
 
 describe('actualizarLocal', () => {
+  it('habilita Cashea por local, conserva la opción si se omite y permite desactivarla', async () => {
+    const datos = { nombre: 'Local Accesorios', tipo: 'accesorios' as const };
+    const visibles = await listarLocalesVisibles(env, gerente);
+    expect(visibles.find((l) => l.id === accesorios)?.cashea_habilitado).toBe(false);
+
+    await rechazo(actualizarLocal(env, gerente, accesorios, { ...datos, cashea_habilitado: true }), 403);
+    await actualizarLocal(env, admin, accesorios, { ...datos, cashea_habilitado: true });
+    const otro = await crearLocal(env, admin, { nombre: 'Otro local', tipo: 'accesorios' });
+    expect(otro.cashea_habilitado).toBe(false);
+    expect((await listarLocalesVisibles(env, gerente)).find((l) => l.id === accesorios)?.cashea_habilitado).toBe(true);
+
+    const editado = await actualizarLocal(env, admin, accesorios, { ...datos, telefono: '0251-1234567' });
+    expect(editado.cashea_habilitado).toBe(true);
+    expect((await actualizarLocal(env, admin, accesorios, { ...datos, cashea_habilitado: false })).cashea_habilitado).toBe(false);
+  });
+
   it('el administrador cambia nombre, tipo, sede, dirección y teléfono; los demás datos del local no se tocan', async () => {
     const l = await crearLocal(env, admin, { nombre: 'Local 2 accesorios', tipo: 'accesorios', sede: 'Barquicenter' });
     const e = await actualizarLocal(env, admin, l.id, { nombre: '  Local 2   Accesorios Barquicenter ', tipo: 'vidrios', sede: 'Barquicenter', direccion: 'Nivel 1', telefono: '0251-1234567' });

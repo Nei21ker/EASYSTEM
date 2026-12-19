@@ -8,15 +8,16 @@
 // Todo va en UN db.batch (todo o nada). El stock lo mueven los triggers de los movimientos TRASLADO_SALIDA / TRASLADO_ENTRADA / BAJA
 // (no cuentan como venta ni compra en los reportes). Los cambios de estado de las piezas están protegidos por el trigger
 // trg_unidad_transicion: si dos operaciones chocan por la misma pieza, la segunda aborta y no cambia nada.
-import { localVigente } from '../../lib/constantes-locales';
+import { localVigente, puedeOperarLocalRestringido } from '../../lib/constantes-locales';
 import { cargarLocales } from '../repos/locales';
-import { alcanceDe, esGerencia, esGlobal, localAccesible, type Sesion } from '../authz';
+import { alcanceDe, esAdministrador, esGerencia, esGlobal, localAccesible, type Sesion } from '../authz';
 import { sentenciasCambio } from '../cambios';
+import { MOTIVO_ELIMINAR_UNIDAD, type UnidadParaEliminar } from '../../utils/eliminarUnidad';
 import type { Entorno } from '../entorno';
 import { ErrorApi } from '../errores';
 import { ahoraISO, nuevoId, sentenciaContador } from '../util';
 import { marcas, tramos } from './movimientos';
-import { MOTIVOS_BAJA, type EstadoTraslado, type MotivoBaja, type Traslado, type TrasladoCantidad, type TrasladoUnidad } from '../../types/database.types';
+import { MOTIVOS_BAJA, type Local, type EstadoTraslado, type MotivoBaja, type Traslado, type TrasladoCantidad, type TrasladoUnidad } from '../../types/database.types';
 
 const MAX_UNIDADES = 500;
 const MAX_LINEAS_CANTIDAD = 50;
@@ -78,6 +79,7 @@ interface FilaUnidad {
   producto_id: string;
   local_id: string;
   producto_nombre: string;
+  baja_en: string | null;
 }
 
 /** Las piezas con ese código (con el nombre de su producto), sin importar de quién sean: quien llama valida estado y local. */
@@ -86,7 +88,7 @@ async function leerUnidades(env: Entorno, codigos: string[]): Promise<Map<string
   for (const tramo of tramos(codigos)) {
     const filas = await env.DB
       .prepare(
-        `SELECT u.codigo, u.estado, u.producto_id, u.local_id, p.nombre AS producto_nombre
+        `SELECT u.codigo, u.estado, u.producto_id, u.local_id, u.baja_en, p.nombre AS producto_nombre
          FROM unidades_producto u JOIN productos p ON p.id = u.producto_id
          WHERE u.codigo IN (${marcas(tramo.length)})`
       )
@@ -121,6 +123,10 @@ async function ejecutar(env: Entorno, sentencias: D1PreparedStatement[]): Promis
     await env.DB.batch(sentencias);
   } catch (err) {
     const mensaje = err instanceof Error ? err.message : '';
+    if (mensaje.includes('NOT NULL constraint failed: traslados.destino_local_id')) {
+      throw new ErrorApi(409, 'El traslado cambió o alguna pieza dejó de estar disponible. Revisa el traslado y vuelve a intentarlo.', 'traslado_desactualizado');
+    }
+    if (mensaje.includes('Usa Corregir piezas')) throw new ErrorApi(409, 'Usa «Corregir piezas» para reingresar esa unidad.', 'pieza_en_correccion');
     if (/ya no está disponible|cambió de estado|no está vendida o no pertenece/.test(mensaje)) throw new ErrorApi(409, MSG_NO_DISPONIBLE, 'unidad_no_disponible');
     if (/Stock insuficiente/.test(mensaje)) throw new ErrorApi(409, 'Stock insuficiente en este local para esa operación.', 'stock_insuficiente');
     throw err;
@@ -171,7 +177,9 @@ async function leerTraslados(env: Entorno, condicion: string, valores: unknown[]
 /** Locales a los que se puede mandar mercancía: todos los que tienen la suscripción vigente (un encargado solo ve el suyo en el resto de la app). */
 export async function listarDestinos(env: Entorno, sesion: Sesion): Promise<{ id: string; nombre: string; tipo: string; sede: string | null }[]> {
   await exigirGerencia(env, sesion);
-  return (await cargarLocales(env)).filter(localVigente).map((l) => ({ id: l.id, nombre: l.nombre, tipo: l.tipo, sede: l.sede ?? null }));
+  return (await cargarLocales(env)).filter(l => localVigente(l) &&
+    (sesion.rol !== 'encargado_barquicenter' || puedeOperarLocalRestringido(l.id, sesion.rol, sesion.userId)))
+    .map((l) => ({ id: l.id, nombre: l.nombre, tipo: l.tipo, sede: l.sede ?? null }));
 }
 
 /** Los traslados donde el local del usuario es origen o destino (administrador y gerente: todos), del más reciente al más antiguo. */
@@ -181,7 +189,8 @@ export async function listarTraslados(env: Entorno, sesion: Sesion, filtro: { es
   const condiciones: string[] = [];
   const valores: unknown[] = [];
   if (alcance.tipo === 'locales') {
-    condiciones.push(`(t.origen_local_id IN (${marcas(alcance.ids.length)}) OR t.destino_local_id IN (${marcas(alcance.ids.length)}))`);
+    const unir = sesion.rol === 'encargado_barquicenter' ? 'AND' : 'OR';
+    condiciones.push(`(t.origen_local_id IN (${marcas(alcance.ids.length)}) ${unir} t.destino_local_id IN (${marcas(alcance.ids.length)}))`);
     valores.push(...alcance.ids, ...alcance.ids);
   }
   if (filtro.estado) {
@@ -197,6 +206,64 @@ async function cargarTraslado(env: Entorno, id: string): Promise<Traslado> {
   return t;
 }
 
+/** Comprueba la recepción y el destino antes de los movimientos. El NOT NULL deshace el lote si cambió la fila. */
+function fijarDestinoVigente(db: D1Database, t: Traslado, destino = t.destino_local_id): D1PreparedStatement {
+  const piezasRecibidas = t.unidades.filter((u) => u.recibida_en).length;
+  const cantidadRecibida = (t.cantidades ?? []).reduce((suma, c) => suma + c.recibida, 0);
+  return db.prepare(`UPDATE traslados SET destino_local_id = CASE WHEN destino_local_id = ? AND estado = ? AND recibido_en IS ?
+      AND (SELECT COUNT(*) FROM traslado_unidades WHERE traslado_id = traslados.id AND recibida_en IS NOT NULL) = ?
+      AND (SELECT COALESCE(SUM(recibida), 0) FROM traslado_cantidades WHERE traslado_id = traslados.id) = ?
+      AND (? = destino_local_id OR NOT EXISTS (
+        SELECT 1 FROM traslado_unidades tu LEFT JOIN unidades_producto u ON u.codigo = tu.codigo
+        WHERE tu.traslado_id = traslados.id AND tu.recibida_en IS NOT NULL
+          AND (u.codigo IS NULL OR u.estado <> 'DISPONIBLE' OR u.local_id <> traslados.destino_local_id OR u.producto_id <> tu.producto_id)
+      )) THEN ? ELSE NULL END WHERE id = ?`)
+    .bind(t.destino_local_id, t.estado, t.recibido_en, piezasRecibidas, cantidadRecibida, destino, destino, t.id);
+}
+
+export async function corregirDestinoTraslado(env: Entorno, sesion: Sesion, id: string, destinoAnterior: string, destinoNuevo: string): Promise<Traslado> {
+  if (!esGlobal(sesion.rol)) throw sinPermiso('Solo un administrador o gerente puede cambiar el destino de un traslado.');
+  await alcanceDe(env, sesion);
+  const t = await cargarTraslado(env, id);
+  if (t.estado === 'ANULADO') throw new ErrorApi(409, 'El traslado se anuló y la mercancía volvió al origen.', 'traslado_anulado');
+  if (destinoNuevo === t.origen_local_id) throw new ErrorApi(400, 'El destino debe ser distinto al local de origen.', 'datos_invalidos');
+  if (t.destino_local_id === destinoNuevo) return t;
+  if (t.destino_local_id !== destinoAnterior) throw new ErrorApi(409, 'El destino ya cambió. Actualiza el traslado antes de editarlo.', 'traslado_desactualizado');
+  const destino = (await cargarLocales(env)).find((l) => l.id === destinoNuevo);
+  if (!destino || !localVigente(destino)) throw new ErrorApi(409, 'El nuevo destino no está disponible para recibir mercancía.', 'destino_no_vigente');
+
+  const db = env.DB;
+  const ahora = ahoraISO();
+  const motivo = `Corrección de destino del traslado ${folioTexto(t.folio)} · ${t.destino_nombre ?? 'Destino anterior'} → ${destino.nombre} · ${sesion.nombre}`;
+  const sentencias = [fijarDestinoVigente(db, t, destinoNuevo)];
+  const recibidas = t.unidades.filter((u) => u.recibida_en);
+  if (recibidas.length) {
+    // Pasar por EN_TRANSITO conserva las reglas de transición y el código de las etiquetas.
+    const codigosRecibidos = 'SELECT codigo FROM traslado_unidades WHERE traslado_id = ? AND recibida_en IS NOT NULL';
+    sentencias.push(
+      db.prepare(`UPDATE unidades_producto SET estado = 'EN_TRANSITO' WHERE codigo IN (${codigosRecibidos})`).bind(id),
+      db.prepare(`UPDATE unidades_producto SET estado = 'DISPONIBLE', local_id = ? WHERE codigo IN (${codigosRecibidos})`).bind(destinoNuevo, id),
+    );
+    for (const g of agrupar(recibidas.map((u) => ({ ...u, local_id: destinoAnterior })))) {
+      sentencias.push(
+        sentenciaMovimiento(db, ahora, 'TRASLADO_SALIDA', g.producto_id, destinoAnterior, motivo, g.codigos),
+        sentenciaMovimiento(db, ahora, 'TRASLADO_ENTRADA', g.producto_id, destinoNuevo, motivo, g.codigos),
+      );
+    }
+  }
+  const cantidades = (t.cantidades ?? []).filter((c) => c.recibida > 0);
+  for (const c of cantidades) {
+    sentencias.push(
+      sentenciaMovimientoCantidad(db, ahora, 'TRASLADO_SALIDA', c.producto_id, destinoAnterior, motivo, c.recibida),
+      sentenciaMovimientoCantidad(db, ahora, 'TRASLADO_ENTRADA', c.producto_id, destinoNuevo, motivo, c.recibida),
+    );
+  }
+  const tablas = recibidas.length || cantidades.length ? ['traslados', 'inventario_local', 'unidades_producto', 'movimientos_inventario'] : ['traslados'];
+  sentencias.push(...sentenciasCambio(db, ['traslados'], t.origen_local_id), ...sentenciasCambio(db, tablas, destinoAnterior), ...sentenciasCambio(db, tablas, destinoNuevo));
+  await ejecutar(env, sentencias);
+  return cargarTraslado(env, id);
+}
+
 // --- Despachar --------------------------------------------------------------------------------------------------------
 export interface DatosDespacho {
   origenLocalId: string;
@@ -205,10 +272,19 @@ export interface DatosDespacho {
   /** Productos por cantidad (sin código por pieza): producto + cuántas */
   cantidades?: LineaCantidad[];
   notas?: string;
+  operacionId?: string;
 }
 
 /** El local de origen despacha: las piezas quedan EN_TRANSITO y su stock sale del origen. */
-export async function despacharTraslado(env: Entorno, sesion: Sesion, datos: DatosDespacho): Promise<Traslado> {
+export function despacharTraslado(env: Entorno, sesion: Sesion, datos: DatosDespacho): Promise<Traslado> {
+  return registrarTraslado(env, sesion, datos, false);
+}
+
+export function trasladarMercancia(env: Entorno, sesion: Sesion, datos: DatosDespacho): Promise<Traslado> {
+  return registrarTraslado(env, sesion, datos, true);
+}
+
+async function registrarTraslado(env: Entorno, sesion: Sesion, datos: DatosDespacho, directo: boolean): Promise<Traslado> {
   await exigirGerencia(env, sesion);
   const cantidades = datos.cantidades ?? [];
   if (datos.codigos.length > 0 || cantidades.length === 0) validarCodigos(datos.codigos);
@@ -216,13 +292,40 @@ export async function despacharTraslado(env: Entorno, sesion: Sesion, datos: Dat
   const notas = limpiarNota(datos.notas);
   if (datos.origenLocalId === datos.destinoLocalId) throw new ErrorApi(400, 'El local de destino debe ser distinto al de origen.', 'datos_invalidos');
   if (!(await localAccesible(env, sesion, datos.origenLocalId))) throw sinPermiso('Solo puedes despachar mercancía desde tu propio local.');
-  const destino = await env.DB.prepare('SELECT id, nombre FROM locales WHERE id = ?').bind(datos.destinoLocalId).first<{ id: string; nombre: string }>();
+  if (!puedeOperarLocalRestringido(datos.destinoLocalId, sesion.rol, sesion.userId)) throw sinPermiso('No tienes acceso al local de destino.');
+  const operacionId = directo ? datos.operacionId : undefined;
+  async function recuperar(): Promise<Traslado | undefined> {
+    if (!operacionId) return undefined;
+    const [previo] = await leerTraslados(env, 't.id = ?', [operacionId], 1);
+    if (!previo) return undefined;
+    const mismo = previo.estado === 'RECIBIDO' && previo.origen_local_id === datos.origenLocalId &&
+      previo.destino_local_id === datos.destinoLocalId && previo.notas === notas &&
+      previo.unidades.length === datos.codigos.length && previo.unidades.every(u => datos.codigos.includes(u.codigo)) &&
+      (previo.cantidades ?? []).length === cantidades.length &&
+      cantidades.every(l => previo.cantidades?.some(p => p.producto_id === l.producto_id && p.cantidad === l.cantidad));
+    if (!mismo) throw new ErrorApi(409, 'Ya se usó esta confirmación para otro traslado.', 'traslado_duplicado');
+    return previo;
+  }
+  const registrado = await recuperar();
+  if (registrado) return registrado;
+
+  const destino = await env.DB.prepare(`SELECT nombre, activo, subscription_status, subscription_expires_at,
+    (SELECT nombre FROM locales WHERE id = ?) AS origen_nombre FROM locales WHERE id = ?`)
+    .bind(datos.origenLocalId, datos.destinoLocalId)
+    .first<Pick<Local, 'nombre' | 'subscription_status' | 'subscription_expires_at'> & { activo: number; origen_nombre: string }>();
   if (!destino) throw new ErrorApi(404, 'El local de destino no existe.', 'no_existe');
+  if (directo && !localVigente({ ...destino, activo: destino.activo === 1 })) {
+    throw new ErrorApi(409, 'El local de destino no está disponible para recibir mercancía.', 'destino_no_vigente');
+  }
 
   const unidades = await leerUnidades(env, datos.codigos);
   for (const codigo of datos.codigos) {
     const u = unidades.get(codigo);
-    if (!u || u.estado !== 'DISPONIBLE' || u.local_id !== datos.origenLocalId) throw new ErrorApi(409, MSG_NO_DISPONIBLE, 'unidad_no_disponible');
+    if (!u || u.estado !== 'DISPONIBLE' || u.local_id !== datos.origenLocalId) {
+      const previo = await recuperar();
+      if (previo) return previo;
+      throw new ErrorApi(409, MSG_NO_DISPONIBLE, 'unidad_no_disponible');
+    }
   }
   // Productos por cantidad: deben existir, controlarse por cantidad y alcanzar en el local de origen (con un mensaje claro por producto)
   const productosCantidad = new Map<string, { nombre: string; stock: number }>();
@@ -236,28 +339,34 @@ export async function despacharTraslado(env: Entorno, sesion: Sesion, datos: Dat
       .first<{ nombre: string; porCantidad: number; stock: number }>();
     if (!p) throw new ErrorApi(404, 'Uno de los productos por cantidad ya no existe.', 'no_existe');
     if (p.porCantidad !== 1) throw new ErrorApi(400, `«${p.nombre}» se controla con etiqueta por pieza: escanea sus piezas en vez de pasar la cantidad.`, 'no_es_por_cantidad');
-    if (p.stock < l.cantidad) throw new ErrorApi(409, `No alcanza el stock de «${p.nombre}» en este local (hay ${p.stock}, pides ${l.cantidad}).`, 'stock_insuficiente');
+    if (p.stock < l.cantidad) {
+      const previo = await recuperar();
+      if (previo) return previo;
+      throw new ErrorApi(409, `No alcanza el stock de «${p.nombre}» en este local (hay ${p.stock}, pides ${l.cantidad}).`, 'stock_insuficiente');
+    }
     productosCantidad.set(l.producto_id, { nombre: p.nombre, stock: p.stock });
   }
 
-  const id = nuevoId();
+  const id = operacionId ?? nuevoId();
   const ahora = ahoraISO();
+  const recepcion = directo ? ahora : null;
   const sentencias: D1PreparedStatement[] = [
     sentenciaContador(env.DB, 'traslados'),
     env.DB
       .prepare(
-        `INSERT INTO traslados (id, folio, origen_local_id, destino_local_id, estado, creado_en, enviado_por, notas)
-         VALUES (?, (SELECT valor FROM contadores WHERE nombre = 'traslados'), ?, ?, 'EN_TRANSITO', ?, ?, ?)`
+        `INSERT INTO traslados (id, folio, origen_local_id, destino_local_id, estado, creado_en, enviado_por, notas, recibido_en, cerrado_en)
+         VALUES (?, (SELECT valor FROM contadores WHERE nombre = 'traslados'), ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .bind(id, datos.origenLocalId, datos.destinoLocalId, ahora, sesion.nombre, notas),
+      .bind(id, datos.origenLocalId, datos.destinoLocalId, directo ? 'RECIBIDO' : 'EN_TRANSITO', ahora, sesion.nombre, notas, recepcion, recepcion),
   ];
   for (const codigo of datos.codigos) {
     const u = unidades.get(codigo)!;
     sentencias.push(
-      env.DB.prepare('INSERT INTO traslado_unidades (traslado_id, codigo, producto_id, producto_nombre) VALUES (?, ?, ?, ?)').bind(id, codigo, u.producto_id, u.producto_nombre)
+      env.DB.prepare('INSERT INTO traslado_unidades (traslado_id, codigo, producto_id, producto_nombre, recibida_en) VALUES (?, ?, ?, ?, ?)').bind(id, codigo, u.producto_id, u.producto_nombre, recepcion)
     );
   }
-  for (const g of agrupar([...unidades.values()].filter((u) => datos.codigos.includes(u.codigo)))) {
+  const grupos = agrupar([...unidades.values()]);
+  for (const g of grupos) {
     sentencias.push(
       env.DB
         .prepare(
@@ -270,7 +379,7 @@ export async function despacharTraslado(env: Entorno, sesion: Sesion, datos: Dat
   for (const l of cantidades) {
     const p = productosCantidad.get(l.producto_id)!;
     sentencias.push(
-      env.DB.prepare('INSERT INTO traslado_cantidades (traslado_id, producto_id, producto_nombre, cantidad) VALUES (?, ?, ?, ?)').bind(id, l.producto_id, p.nombre, l.cantidad),
+      env.DB.prepare('INSERT INTO traslado_cantidades (traslado_id, producto_id, producto_nombre, cantidad, recibida) VALUES (?, ?, ?, ?, ?)').bind(id, l.producto_id, p.nombre, l.cantidad, directo ? l.cantidad : 0),
       env.DB
         .prepare(
           `INSERT INTO movimientos_inventario (id, producto_id, tipo, cantidad, fecha, motivo, local_id, unidad_codigos)
@@ -279,14 +388,36 @@ export async function despacharTraslado(env: Entorno, sesion: Sesion, datos: Dat
         .bind(nuevoId(), l.producto_id, l.cantidad, ahora, destino.nombre, datos.origenLocalId)
     );
   }
-  // Sin filtro por estado a propósito: si otra operación ya se llevó la pieza, el trigger aborta TODO el lote
-  for (const codigo of datos.codigos) sentencias.push(env.DB.prepare("UPDATE unidades_producto SET estado = 'EN_TRANSITO' WHERE codigo = ?").bind(codigo));
-  sentencias.push(
-    ...sentenciasCambio(env.DB, ['movimientos_inventario', 'inventario_local', 'unidades_producto', 'traslados'], datos.origenLocalId),
-    ...sentenciasCambio(env.DB, ['traslados'], datos.destinoLocalId),
-    ...sentenciasCambio(env.DB, ['productos'], null)
-  );
-  await ejecutar(env, sentencias);
+  // La transición inválida aborta el lote si otra caja ya vendió o trasladó una pieza.
+  if (datos.codigos.length) {
+    sentencias.push(env.DB.prepare(`UPDATE unidades_producto
+      SET estado = CASE WHEN estado = 'DISPONIBLE' AND local_id = ? THEN 'EN_TRANSITO' ELSE 'CONFLICTO' END
+      WHERE codigo IN (SELECT codigo FROM traslado_unidades WHERE traslado_id = ?)`).bind(datos.origenLocalId, id));
+    if (directo) sentencias.push(env.DB.prepare(`UPDATE unidades_producto SET estado = 'DISPONIBLE', local_id = ?
+      WHERE codigo IN (SELECT codigo FROM traslado_unidades WHERE traslado_id = ?)`).bind(datos.destinoLocalId, id));
+  }
+  if (directo) {
+    for (const g of grupos) {
+      sentencias.push(env.DB.prepare(`INSERT INTO movimientos_inventario (id, producto_id, tipo, cantidad, fecha, motivo, local_id, unidad_codigos)
+        VALUES (?, ?, 'TRASLADO_ENTRADA', ?, ?, ${SQL_FOLIO} || ' desde ' || ?, ?, ?)`)
+        .bind(nuevoId(), g.producto_id, g.codigos.length, ahora, destino.origen_nombre, datos.destinoLocalId, JSON.stringify(g.codigos)));
+    }
+    for (const l of cantidades) {
+      sentencias.push(env.DB.prepare(`INSERT INTO movimientos_inventario (id, producto_id, tipo, cantidad, fecha, motivo, local_id)
+        VALUES (?, ?, 'TRASLADO_ENTRADA', ?, ?, ${SQL_FOLIO} || ' desde ' || ?, ?)`)
+        .bind(nuevoId(), l.producto_id, l.cantidad, ahora, destino.origen_nombre, datos.destinoLocalId));
+    }
+  }
+  const tablas = ['movimientos_inventario', 'inventario_local', 'unidades_producto', 'traslados'];
+  sentencias.push(...sentenciasCambio(env.DB, tablas, datos.origenLocalId),
+    ...sentenciasCambio(env.DB, directo ? tablas : ['traslados'], datos.destinoLocalId));
+  try {
+    await ejecutar(env, sentencias);
+  } catch (err) {
+    const previo = await recuperar();
+    if (previo) return previo;
+    throw err;
+  }
   return cargarTraslado(env, id);
 }
 
@@ -298,6 +429,9 @@ export async function recibirTraslado(env: Entorno, sesion: Sesion, trasladoId: 
   validarCantidades(cantidades);
   const t = await cargarTraslado(env, trasladoId);
   if (!(await localAccesible(env, sesion, t.destino_local_id))) throw sinPermiso('Solo el local de destino puede recibir este traslado.');
+  if (sesion.rol === 'encargado_barquicenter' && !puedeOperarLocalRestringido(t.origen_local_id, sesion.rol, sesion.userId)) {
+    throw sinPermiso('Solo puedes recibir traslados entre los dos locales de Barquicenter.');
+  }
   if (t.estado !== 'EN_TRANSITO') throw new ErrorApi(409, `El traslado ${folioTexto(t.folio)} ya está cerrado.`, 'traslado_cerrado');
 
   const delTraslado = new Map(t.unidades.map((u) => [u.codigo, u]));
@@ -322,7 +456,7 @@ export async function recibirTraslado(env: Entorno, sesion: Sesion, trasladoId: 
   const faltan =
     t.unidades.filter((u) => !u.recibida_en && !u.devuelta_en).length - codigos.length +
     (t.cantidades ?? []).reduce((s, c) => s + pendientesCantidad(c), 0) - recibidasCantidad;
-  const sentencias: D1PreparedStatement[] = [];
+  const sentencias = [fijarDestinoVigente(env.DB, t)];
   for (const l of cantidades) {
     sentencias.push(
       env.DB.prepare('UPDATE traslado_cantidades SET recibida = recibida + ? WHERE traslado_id = ? AND producto_id = ?').bind(l.cantidad, t.id, l.producto_id),
@@ -345,8 +479,7 @@ export async function recibirTraslado(env: Entorno, sesion: Sesion, trasladoId: 
       ? env.DB.prepare("UPDATE traslados SET estado = 'RECIBIDO', recibido_en = ?, recibido_por = ?, cerrado_en = ? WHERE id = ?").bind(ahora, sesion.nombre, ahora, t.id)
       : env.DB.prepare('UPDATE traslados SET recibido_en = ?, recibido_por = ? WHERE id = ?').bind(ahora, sesion.nombre, t.id),
     ...sentenciasCambio(env.DB, ['movimientos_inventario', 'inventario_local', 'unidades_producto', 'traslados'], t.destino_local_id),
-    ...sentenciasCambio(env.DB, ['unidades_producto', 'traslados'], t.origen_local_id),
-    ...sentenciasCambio(env.DB, ['productos'], null)
+    ...sentenciasCambio(env.DB, ['unidades_producto', 'traslados'], t.origen_local_id)
   );
   await ejecutar(env, sentencias);
   return cargarTraslado(env, t.id);
@@ -363,12 +496,16 @@ export async function cerrarTraslado(env: Entorno, sesion: Sesion, trasladoId: s
   if (!(await localAccesible(env, sesion, t.origen_local_id)) && !(await localAccesible(env, sesion, t.destino_local_id))) {
     throw sinPermiso('Solo el local de origen o el de destino pueden cerrar este traslado.');
   }
+  if (sesion.rol === 'encargado_barquicenter' &&
+      ![t.origen_local_id, t.destino_local_id].every(id => puedeOperarLocalRestringido(id, sesion.rol, sesion.userId))) {
+    throw sinPermiso('Solo puedes cerrar traslados entre los dos locales de Barquicenter.');
+  }
   if (t.estado !== 'EN_TRANSITO') throw new ErrorApi(409, `El traslado ${folioTexto(t.folio)} ya está cerrado.`, 'traslado_cerrado');
 
   const pendientes = t.unidades.filter((u) => !u.recibida_en && !u.devuelta_en);
   const recibidas = t.unidades.filter((u) => u.recibida_en).length + (t.cantidades ?? []).reduce((s, c) => s + c.recibida, 0);
   const ahora = ahoraISO();
-  const sentencias: D1PreparedStatement[] = [];
+  const sentencias = [fijarDestinoVigente(env.DB, t)];
   for (const c of t.cantidades ?? []) {
     const falta = pendientesCantidad(c);
     if (falta <= 0) continue;
@@ -391,8 +528,7 @@ export async function cerrarTraslado(env: Entorno, sesion: Sesion, trasladoId: s
   sentencias.push(
     env.DB.prepare('UPDATE traslados SET estado = ?, cerrado_en = ? WHERE id = ?').bind(recibidas > 0 ? 'RECIBIDO' : 'ANULADO', ahora, t.id),
     ...sentenciasCambio(env.DB, ['movimientos_inventario', 'inventario_local', 'unidades_producto', 'traslados'], t.origen_local_id),
-    ...sentenciasCambio(env.DB, ['traslados'], t.destino_local_id),
-    ...sentenciasCambio(env.DB, ['productos'], null)
+    ...sentenciasCambio(env.DB, ['traslados'], t.destino_local_id)
   );
   await ejecutar(env, sentencias);
   return cargarTraslado(env, t.id);
@@ -411,18 +547,44 @@ export async function darDeBaja(env: Entorno, sesion: Sesion, datos: DatosBaja):
   await exigirGerencia(env, sesion);
   const motivo = MOTIVOS_BAJA.find((m) => m.id === datos.motivo);
   if (!motivo) throw new ErrorApi(400, 'Elige un motivo de baja válido: dañada, usada o en garantía.', 'datos_invalidos');
+  return registrarBaja(env, sesion, datos, motivo.id, `Baja (${motivo.nombre})`);
+}
+
+/** La baja desde Productos exige gerencia global y comprueba cada pieza contra el producto y local. */
+export async function eliminarUnidadDeProducto(env: Entorno, sesion: Sesion, unidad: UnidadParaEliminar): Promise<void> {
+  if (!esGlobal(sesion.rol)) throw sinPermiso('Solo el administrador o el gerente pueden eliminar piezas desde Productos.');
+  const codigos = 'codigos' in unidad ? unidad.codigos : [unidad.codigo];
+  await registrarBaja(env, sesion, { ...unidad, codigos, nota: MOTIVO_ELIMINAR_UNIDAD }, null, MOTIVO_ELIMINAR_UNIDAD);
+}
+
+/** Retira los QR y registra sus pendientes en el mismo lote que descuenta el stock. */
+export function darDeBajaParaCorreccion(
+  env: Entorno, sesion: Sesion, localId: string, codigos: string[],
+  extra: (unidades: FilaUnidad[], fecha: string) => D1PreparedStatement[],
+) {
+  if (!esGlobal(sesion.rol)) throw sinPermiso('Solo el administrador o el gerente pueden corregir piezas.');
+  return registrarBaja(env, sesion, { localId, codigos }, null, 'Retiro por corrección de producto', extra);
+}
+
+async function registrarBaja(
+  env: Entorno, sesion: Sesion, datos: { localId: string; codigos: string[]; nota?: string; productoId?: string },
+  motivo: MotivoBaja | null, descripcion: string,
+  extra?: (unidades: FilaUnidad[], fecha: string) => D1PreparedStatement[],
+): Promise<{ codigos: string[] }> {
   validarCodigos(datos.codigos);
   const nota = limpiarNota(datos.nota);
-  if (!(await localAccesible(env, sesion, datos.localId))) throw sinPermiso('Solo puedes dar de baja piezas de tu propio local.');
+  if (!(await localAccesible(env, sesion, datos.localId))) throw sinPermiso(datos.productoId ? 'No tienes acceso al local de esa pieza.' : 'Solo puedes dar de baja piezas de tu propio local.');
 
   const unidades = await leerUnidades(env, datos.codigos);
   for (const codigo of datos.codigos) {
     const u = unidades.get(codigo);
-    if (!u || u.estado !== 'DISPONIBLE' || u.local_id !== datos.localId) throw new ErrorApi(409, MSG_NO_DISPONIBLE, 'unidad_no_disponible');
+    if (!u || u.estado !== 'DISPONIBLE' || u.local_id !== datos.localId || (datos.productoId && u.producto_id !== datos.productoId)) {
+      throw new ErrorApi(409, extra ? `La pieza ${codigo} no está disponible en este local.` : MSG_NO_DISPONIBLE, 'unidad_no_disponible');
+    }
   }
 
   const ahora = ahoraISO();
-  const texto = `Baja (${motivo.nombre})${nota ? `: ${nota}` : ''}`;
+  const texto = motivo && nota ? `${descripcion}: ${nota}` : descripcion;
   const sentencias: D1PreparedStatement[] = [];
   for (const g of agrupar([...unidades.values()])) sentencias.push(sentenciaMovimiento(env.DB, ahora, 'BAJA', g.producto_id, g.local_id, texto, g.codigos));
   // Sin filtro por estado a propósito: si otra operación ya se llevó la pieza, el trigger aborta TODO el lote
@@ -430,12 +592,29 @@ export async function darDeBaja(env: Entorno, sesion: Sesion, datos: DatosBaja):
     sentencias.push(
       env.DB
         .prepare("UPDATE unidades_producto SET estado = 'BAJA', baja_motivo = ?, baja_nota = ?, baja_en = ?, baja_por = ? WHERE codigo = ?")
-        .bind(motivo.id, nota, ahora, sesion.nombre, codigo)
+        .bind(motivo, nota, ahora, sesion.nombre, codigo)
     );
   }
-  sentencias.push(...sentenciasCambio(env.DB, ['movimientos_inventario', 'inventario_local', 'unidades_producto'], datos.localId), ...sentenciasCambio(env.DB, ['productos'], null));
+  sentencias.push(...sentenciasCambio(env.DB, ['movimientos_inventario', 'inventario_local', 'unidades_producto'], datos.localId));
+  if (extra) sentencias.push(...extra([...unidades.values()], ahora));
   await ejecutar(env, sentencias);
   return { codigos: datos.codigos };
+}
+
+/** Borra las bajas de inventario de un local. Conserva los códigos retirados como BAJA para que sigan fuera de circulación. */
+export async function eliminarHistorialBajas(env: Entorno, sesion: Sesion, localId: string): Promise<void> {
+  if (!esAdministrador(sesion.rol)) throw sinPermiso('Solo el administrador puede eliminar el historial de bajas.');
+  const db = env.DB;
+  if (!(await db.prepare('SELECT 1 FROM locales WHERE id = ?').bind(localId).first())) {
+    throw new ErrorApi(404, 'Ese local no existe.', 'no_encontrado');
+  }
+  await db.batch([
+    db.prepare("UPDATE unidades_producto SET baja_motivo = NULL, baja_nota = NULL, baja_en = NULL, baja_por = NULL WHERE local_id = ? AND estado = 'BAJA' AND baja_en IS NOT NULL").bind(localId),
+    db.prepare(`DELETE FROM movimientos_inventario WHERE local_id = ? AND tipo = 'BAJA'
+      AND id NOT IN (SELECT movimiento_id FROM mermas WHERE local_id = ? AND origen = 'VENTA')`).bind(localId, localId),
+    db.prepare("DELETE FROM mermas WHERE local_id = ? AND origen = 'DESCARGO'").bind(localId),
+    ...sentenciasCambio(db, ['unidades_producto', 'movimientos_inventario', 'mermas'], localId),
+  ]);
 }
 
 /** Devuelve al stock piezas dadas de baja (por si se escanearon por error). Solo administrador y gerente. */
@@ -445,20 +624,24 @@ export async function revertirBaja(env: Entorno, sesion: Sesion, codigos: string
   validarCodigos(codigos);
   const unidades = await leerUnidades(env, codigos);
   for (const codigo of codigos) {
-    if (unidades.get(codigo)?.estado !== 'BAJA') throw new ErrorApi(409, `La pieza ${codigo} no está dada de baja.`, 'unidad_no_disponible');
+    const unidad = unidades.get(codigo);
+    if (unidad?.estado !== 'BAJA' || !unidad.baja_en) {
+      throw new ErrorApi(409, `La pieza ${codigo} no tiene una baja que se pueda revertir.`, 'unidad_no_disponible');
+    }
   }
   const ahora = ahoraISO();
   const sentencias: D1PreparedStatement[] = [];
   for (const g of agrupar([...unidades.values()])) sentencias.push(sentenciaMovimiento(env.DB, ahora, 'ENTRADA', g.producto_id, g.local_id, 'Reversión de baja', g.codigos));
   for (const codigo of codigos) {
     sentencias.push(
-      env.DB.prepare("UPDATE unidades_producto SET estado = 'DISPONIBLE', baja_motivo = NULL, baja_nota = NULL, baja_en = NULL, baja_por = NULL WHERE codigo = ?").bind(codigo)
+      // Si otra operación eliminó el historial o revirtió la baja, el NOT NULL aborta el lote completo.
+      env.DB.prepare(`UPDATE unidades_producto SET estado = CASE WHEN estado = 'BAJA' AND baja_en IS NOT NULL THEN 'DISPONIBLE' END,
+        baja_motivo = NULL, baja_nota = NULL, baja_en = NULL, baja_por = NULL WHERE codigo = ?`).bind(codigo)
     );
   }
   for (const localId of new Set([...unidades.values()].map((u) => u.local_id))) {
     sentencias.push(...sentenciasCambio(env.DB, ['movimientos_inventario', 'inventario_local', 'unidades_producto'], localId));
   }
-  sentencias.push(...sentenciasCambio(env.DB, ['productos'], null));
   await ejecutar(env, sentencias);
   return codigos.length;
 }

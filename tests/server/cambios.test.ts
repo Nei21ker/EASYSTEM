@@ -49,11 +49,13 @@ const empleado = (localId: string) =>
   crearEmpleado(env, sA, { local_id: localId, nombre: 'Luis', apellido: 'Mora', cedula: `V-${1000000 + ++cedulas}`, cargo: 'Cajero', salario_base: 200 });
 
 describe('qué escrituras suben qué versiones', () => {
-  it('un ingreso de mercancía sube movimientos, inventario y unidades de ESE local, y el catálogo', async () => {
+  it('un ingreso de mercancía actualiza solo a las pantallas con acceso al local afectado', async () => {
     await entrada(accesorios);
     expect(await visibles(sA)).toEqual([
-      `inventario_local@${accesorios}`, `movimientos_inventario@${accesorios}`, 'productos@', `unidades_producto@${accesorios}`,
+      `inventario_local@${accesorios}`, `movimientos_inventario@${accesorios}`, `unidades_producto@${accesorios}`,
     ]);
+    expect(await visibles(sV)).toContain(`inventario_local@${accesorios}`);
+    expect(await visibles(sEV)).toEqual([]);
   });
 
   it('una venta sube las ventas del local donde se hizo, no las de otro', async () => {
@@ -77,7 +79,7 @@ describe('qué escrituras suben qué versiones', () => {
   });
 
   it('crear un usuario sube perfiles y cambiar la suscripción sube locales', async () => {
-    await crearUsuario(env, sA, { email: 'nuevo@prueba.test', nombre: 'Nuevo', clave: 'clave-segura-1', rol: 'vendedor', localId: vidrios });
+    await crearUsuario(env, sA, { email: 'nuevo@prueba.test', nombre: 'Nuevo', clave: 'clave-segura-1', rol: 'utility', localId: null });
     await cambiarSuscripcionLocal(env, sA, vidrios, 'SUSPENDED', null, false);
     expect(await visibles(sA)).toEqual(['locales@', 'perfiles@']);
   });
@@ -96,19 +98,22 @@ describe('qué ve cada rol', () => {
   it('el administrador ve todo', async () => {
     const v = await visibles(sA);
     expect(v).toEqual(expect.arrayContaining([
-      `ventas@${vidrios}`, `movimientos_inventario@${accesorios}`, `cuadres_caja@${vidrios}`, `empleados@${accesorios}`, 'tasas_cambio@', 'productos@',
+      `ventas@${vidrios}`, `movimientos_inventario@${accesorios}`, `cuadres_caja@${vidrios}`, `empleados@${accesorios}`, 'tasas_cambio@',
     ]));
   });
 
-  it('el vendedor solo ve lo de su local y nunca nómina, empleados ni cuadres', async () => {
+  it('el vendedor solo ve lo de su local y nunca nómina ni empleados', async () => {
+    await guardarCuadre(env, sA, { localId: accesorios, fecha: '2026-10-20', contado: [], fotos: [], notas: null, cerrar: false });
     const v = await visibles(sV);
-    expect(v).toEqual(expect.arrayContaining([`movimientos_inventario@${accesorios}`, `inventario_local@${accesorios}`, 'productos@', 'tasas_cambio@']));
+    expect(v).toEqual(expect.arrayContaining([`movimientos_inventario@${accesorios}`, `inventario_local@${accesorios}`, 'tasas_cambio@']));
     expect(v.filter((x) => x.endsWith(`@${vidrios}`))).toEqual([]);
-    expect(v.some((x) => /^(nominas|nomina_reventas|empleados|cuadres_caja)@/.test(x))).toBe(false);
+    expect(v).toContain(`cuadres_caja@${accesorios}`);
+    expect(v.some((x) => /^(nominas|nomina_reventas|empleados)@/.test(x))).toBe(false);
   });
 
-  it('el técnico tampoco ve nómina ni cuadres', async () => {
-    expect((await visibles(sT)).some((x) => /^(nominas|nomina_reventas|empleados|cuadres_caja)@/.test(x))).toBe(false);
+  it('el técnico tampoco ve nómina ni cuadres de otros locales', async () => {
+    expect((await visibles(sT)).some((x) => /^(nominas|nomina_reventas|empleados)@/.test(x))).toBe(false);
+    expect(await visibles(sT)).not.toContain(`cuadres_caja@${vidrios}`);
   });
 
   it('el encargado ve solo su local, con sus cuadres, y nada de nómina', async () => {
@@ -118,12 +123,13 @@ describe('qué ve cada rol', () => {
     expect(v.some((x) => /^(nominas|nomina_reventas|empleados)@/.test(x))).toBe(false);
   });
 
-  it('el contador solo ve nómina y los avisos de cuenta: ni catálogo, ni ventas, ni stock', async () => {
+  it('el contador ve nómina, cuadres y los avisos de cuenta', async () => {
     await cambiarSuscripcionLocal(env, sA, vidrios, 'ACTIVE', null, false);
     const v = await visibles(sC);
     expect(v).toContain(`empleados@${accesorios}`);
     expect(v).toContain('locales@');
-    expect(v.some((x) => /^(productos|tasas_cambio|ventas|movimientos_inventario|inventario_local|unidades_producto|cuadres_caja|modelos_telefono)@/.test(x))).toBe(false);
+    expect(v).toContain(`cuadres_caja@${vidrios}`);
+    expect(v.some((x) => /^(productos|tasas_cambio|ventas|movimientos_inventario|inventario_local|unidades_producto|modelos_telefono)@/.test(x))).toBe(false);
   });
 
   it('un local suspendido deja de verse para el gerente, pero el administrador lo sigue viendo', async () => {

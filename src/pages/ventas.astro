@@ -1,11 +1,14 @@
 ---
 import DashboardLayout from '../layouts/DashboardLayout.astro';
 import CamaraEscaner from '../components/CamaraEscaner.astro';
+import ControlesEscaneo from '../components/ventas/ControlesEscaneo.astro';
+import IconoCashea from '../components/ventas/IconoCashea.astro';
 import { BANCOS_SUGERIDOS } from '../utils/promotor';
 
 const claseCampo =
   'mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white';
 const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-400';
+const claseCashea = 'group relative rounded-lg border border-[#e6d675] bg-[#fff6c7] text-slate-950 transition-colors hover:bg-[#fff1a1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 aria-pressed:border-[#d6c20b] aria-pressed:bg-[#fff133]';
 ---
 
 <DashboardLayout titulo="Nueva Venta" subtitulo="Punto de venta (POS) — Edward Accesorios">
@@ -16,6 +19,10 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
       Estás viendo "Todos los locales". Cada venta descuenta el inventario de un local, así que elige uno en el selector del encabezado.
     </p>
   </div>
+  <div id="pos-respaldo" class="hidden flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-300 print:hidden">
+    <span id="pos-preparacion" role="status" class="empty:hidden"></span>
+    <button id="pos-instalar" type="button" hidden class="rounded-md border border-current px-2 py-1 font-semibold">Instalar EASYSTEM</button>
+  </div>
 
   <div id="pos-app" class="grid grid-cols-1 gap-6 pb-20 lg:h-[calc(100dvh-10rem)] lg:min-h-[30rem] lg:grid-cols-5 lg:grid-rows-1 lg:pb-0 print:hidden">
     <!-- Buscador + resultados -->
@@ -24,8 +31,8 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
         <div class="shrink-0 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
           <!-- Un solo campo: escanear (lector o cámara), escribir el código de una etiqueta o buscar por nombre, categoría o referencia -->
           <div>
-            <div class="relative">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400">
+            <ControlesEscaneo destino="carrito">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ml-3 hidden size-4 shrink-0 text-slate-400 sm:block" aria-hidden="true">
                 <path d="M4 5v14M8 5v14M12 5v14M17 5v14M20 5v14" stroke-linecap="round" />
               </svg>
               <input
@@ -37,32 +44,21 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
                 autocorrect="off"
                 spellcheck="false"
                 aria-label="Escanear el código de una etiqueta o buscar por nombre, categoría o referencia"
-                placeholder="Escanea o busca por nombre..."
-                class="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-9 pr-11 text-base text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                placeholder="Escanea o busca por nombre"
+                class="min-w-0 flex-1 bg-transparent py-2.5 pl-2.5 text-base text-slate-900 placeholder:text-sm placeholder:text-slate-400 sm:pl-1 sm:text-sm dark:text-white"
               />
-              <button
-                type="button"
-                data-abrir-escaner
-                aria-label="Escanear código con la cámara"
-                title="Escanear con la cámara"
-                class="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-brand-600 dark:hover:bg-slate-700 dark:hover:text-brand-400"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-5 w-5">
-                  <path d="M3 9V7a2 2 0 0 1 2-2h2M3 15v2a2 2 0 0 0 2 2h2M21 9V7a2 2 0 0 0-2-2h-2M21 15v2a2 2 0 0 1-2 2h-2" stroke-linecap="round" stroke-linejoin="round" />
-                  <circle cx="12" cy="12" r="3" stroke-linecap="round" />
-                </svg>
-              </button>
-            </div>
+            </ControlesEscaneo>
             <button
-              id="pos-seleccionar-codigo"
+              id="pos-cashea-carrito"
               type="button"
-              title="Si no puedes escanear: elige el producto y escoge la unidad de la lista"
-              class="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              aria-pressed="false"
+              class:list={[claseCashea, 'mt-2 hidden min-h-11 w-full items-center justify-center gap-2 px-10 py-2 text-sm font-extrabold tracking-wide']}
             >
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-4 w-4" aria-hidden="true">
-                <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" stroke-linecap="round" />
+              <IconoCashea />
+              <span>¡CASHEALO!</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="invisible absolute right-3 size-4 group-aria-pressed:visible" aria-hidden="true">
+                <path d="m5 12 4 4L19 6" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
-              Seleccionar código
             </button>
           </div>
         </div>
@@ -160,6 +156,11 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
         <span>Total</span>
         <span id="ticket-total"></span>
       </div>
+      <div id="ticket-cashea" class="mt-2 hidden text-sm text-slate-700 dark:text-slate-300 print:text-black">
+        <p id="ticket-cashea-orden" class="break-words font-semibold"></p>
+        <div class="flex justify-between gap-2"><span>Inicial</span><span id="ticket-cashea-inicial"></span></div>
+        <div class="flex justify-between gap-2"><span>Financiado</span><span id="ticket-cashea-financiado"></span></div>
+      </div>
       <div id="ticket-bs" class="mt-1 hidden justify-between text-sm font-semibold text-slate-900 dark:text-white print:text-black">
         <span>Cobrado en bolívares</span>
         <span id="ticket-total-bs"></span>
@@ -176,7 +177,7 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
       <button
         id="pos-whatsapp"
         type="button"
-        class="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700"
+        class="hidden w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700"
       >
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-5 w-5" aria-hidden="true"><path d="M12.04 2a9.93 9.93 0 0 0-8.5 15.07L2 22l5.07-1.5A9.94 9.94 0 1 0 12.04 2Zm0 1.8a8.14 8.14 0 1 1-4.2 15.1l-.3-.18-3 .88.9-2.92-.2-.3A8.13 8.13 0 0 1 12.04 3.8Zm-3.2 4.2c-.17 0-.45.06-.69.32-.24.26-.9.88-.9 2.15s.93 2.5 1.06 2.67c.13.17 1.8 2.86 4.45 3.9 2.2.87 2.65.7 3.13.65.48-.04 1.55-.63 1.77-1.24.22-.6.22-1.13.15-1.24-.06-.11-.24-.17-.5-.3-.26-.13-1.55-.77-1.8-.85-.24-.09-.41-.13-.59.13-.17.26-.67.85-.82 1.02-.15.18-.3.2-.57.07-.26-.13-1.1-.4-2.1-1.3-.77-.69-1.3-1.55-1.45-1.8-.15-.27-.02-.4.11-.53.12-.12.26-.3.4-.46.13-.15.17-.26.26-.44.09-.17.04-.33-.02-.46-.07-.13-.59-1.43-.81-1.95-.21-.5-.43-.43-.59-.44h-.5Z"/></svg>
         Enviar ticket por WhatsApp (imagen)
@@ -242,7 +243,7 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
       <p id="pos-danados-error" role="alert" class="hidden rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-500/10 dark:text-red-400"></p>
       <div class="flex gap-2 pt-1">
         <button id="pos-danados-cancelar" type="button" class="flex-1 rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">Cancelar</button>
-        <button id="pos-danados-ok" type="submit" class="flex-1 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60">Autorizar</button>
+        <button id="pos-danados-ok" type="submit" class="flex-1 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60">Aplicar precios</button>
       </div>
     </form>
   </dialog>
@@ -251,23 +252,39 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
   <dialog
     id="pos-confirmar"
     aria-labelledby="pos-confirmar-titulo"
-    class="group anim-escalar m-auto w-[min(30rem,calc(100vw-1.5rem))] origin-center overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 backdrop:backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
+    class="dialogo-sobre-teclado group anim-escalar m-auto w-[min(30rem,calc(100vw-1.5rem))] origin-center overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 backdrop:backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
   >
-    <form id="pos-confirmar-form" class="flex max-h-[92dvh] flex-col" novalidate>
-      <div class="space-y-4 overflow-y-auto px-5 pb-4 pt-5">
-        <h2 class="flex items-baseline gap-1.5 text-base font-semibold">
-          <span id="pos-confirmar-titulo">Cobro</span>
-          <span id="pos-confirmar-resumen" class="text-sm font-normal text-slate-500 dark:text-slate-400"></span>
-        </h2>
+    <form id="pos-confirmar-form" class="flex max-h-[min(92dvh,calc(var(--alto-visible,100dvh)-1rem))] flex-col" novalidate>
+      <div class="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 pb-4 pt-5 group-data-[teclado=true]:space-y-2 group-data-[teclado=true]:py-2">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-base font-semibold">
+            <span id="pos-confirmar-titulo">Cobro</span>
+            <span id="pos-confirmar-resumen" class="text-sm font-normal text-slate-500 dark:text-slate-400"></span>
+          </h2>
+          <button
+            id="pos-cashea-espera"
+            type="button"
+            aria-label="Cashea"
+            aria-pressed="false"
+            aria-controls="pos-cashea"
+            title="Cashea"
+            class:list={[claseCashea, 'hidden size-9 shrink-0 items-center justify-center']}
+          >
+            <IconoCashea class="size-5" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="invisible absolute -bottom-0.5 -right-0.5 size-3.5 rounded-full bg-[#fff133] group-aria-pressed:visible" aria-hidden="true">
+              <path d="m5 12 4 4L19 6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
         <ol id="pos-pasos" class="flex gap-1.5" aria-label="Pasos de la venta"></ol>
 
         <div>
           <ul id="pos-confirmar-lineas" class="hidden group-data-[teclado=true]:hidden max-h-44 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 px-3 text-sm dark:divide-slate-800 dark:border-slate-700"></ul>
           <div class="mt-3 text-center">
-            <p class="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Total a cobrar</p>
+            <p id="pos-confirmar-total-titulo" class="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Total a cobrar</p>
             <p id="pos-confirmar-total" class="mt-0.5 text-3xl font-bold tabular-nums tracking-tight"></p>
             <p id="pos-confirmar-total-bs" class="group-data-[teclado=true]:hidden mt-0.5 text-sm tabular-nums text-slate-500 dark:text-slate-400"></p>
-            <button id="pos-confirmar-total-btn" type="button" aria-label="Modificar el precio de la venta" class="group-data-[teclado=true]:hidden mt-1.5 inline-flex items-center gap-1 rounded px-1 text-xs font-semibold text-brand-700 hover:underline dark:text-brand-300">
+            <button id="pos-confirmar-total-btn" type="button" aria-label="Modificar el precio de la venta" class="mt-1.5 inline-flex items-center gap-1 rounded px-1 text-xs font-semibold text-brand-700 hover:underline dark:text-brand-300">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-3 w-3" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" stroke-linecap="round" stroke-linejoin="round" /></svg>
               Cambiar precio
             </button>
@@ -276,45 +293,34 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
 
         <section data-paso="escaneo" class="hidden space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
           <ul id="pos-escaneo-lista" class="divide-y divide-slate-100 rounded-lg border border-slate-200 text-sm dark:divide-slate-800 dark:border-slate-700"></ul>
-          <div class="relative">
-            <input id="pos-escaneo-codigo" type="text" inputmode="numeric" autocomplete="off" placeholder="Escanea o escribe el código de la etiqueta..." aria-label="Código de la unidad" class="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-3 pr-12 text-base text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
-            <button type="button" data-abrir-escaner aria-label="Escanear con la cámara" title="Escanear con la cámara" class="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-brand-600 dark:hover:bg-slate-700 dark:hover:text-brand-400">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-5 w-5"><path d="M3 9V7a2 2 0 0 1 2-2h2M3 15v2a2 2 0 0 0 2 2h2M21 9V7a2 2 0 0 0-2-2h-2M21 15v2a2 2 0 0 1-2 2h-2" stroke-linecap="round" stroke-linejoin="round" /><circle cx="12" cy="12" r="3" stroke-linecap="round" /></svg>
-            </button>
-          </div>
+          <input id="pos-escaneo-codigo" type="text" inputmode="none" autocomplete="off" placeholder="Escanea o escribe el código de la etiqueta..." aria-label="Código de la unidad" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
+          <ControlesEscaneo destino="validacion" />
           <p id="pos-escaneo-error" role="alert" class="hidden rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-500/10 dark:text-red-400"></p>
           <button id="pos-escaneo-sinconexion" type="button" class="hidden w-full rounded-lg border border-amber-300 px-4 py-2.5 text-sm font-semibold text-amber-700 hover:bg-amber-50 dark:border-amber-500/40 dark:text-amber-300 dark:hover:bg-slate-800">Continuar sin escanear (sin conexión)</button>
         </section>
 
-        <fieldset data-paso="cliente" class="hidden space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
-          <legend class="sr-only">Datos del cliente</legend>
-          <p class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Datos del cliente</p>
-
-          <div>
-            <label for="pos-cli-cedula" class={claseEtiqueta}>Cédula *</label>
-            <div class="mt-1 flex gap-2">
-              <select id="pos-cli-nac" aria-label="Nacionalidad" class="rounded-lg border border-slate-200 bg-white px-2.5 py-2.5 text-base text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white">
-                <option value="V">V</option>
-                <option value="E">E</option>
-              </select>
-              <input id="pos-cli-cedula" type="text" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="12345678" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
-            </div>
-            <p id="pos-cli-aviso" role="status" class="mt-1 hidden rounded-lg bg-emerald-50 px-3 py-1.5 text-xs text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400"></p>
-          </div>
-
-          <div>
-            <label for="pos-cli-nombre" class={claseEtiqueta}>Nombre y apellido *</label>
-            <input id="pos-cli-nombre" type="text" autocomplete="off" autocapitalize="words" maxlength="120" placeholder="Ej: María Pérez" class={claseCampo} />
-          </div>
-
-          <div>
-            <label for="pos-cli-telefono" class={claseEtiqueta}>Número de teléfono *</label>
-            <input id="pos-cli-telefono" type="tel" inputmode="tel" autocomplete="off" maxlength="20" placeholder="0414-1234567" class={claseCampo} />
-          </div>
-        </fieldset>
-
         <!-- Formas de pago y vuelto (utils/formularioPagos.ts) -->
         <div data-paso="pago" class="hidden space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+          <fieldset id="pos-cashea" class="hidden rounded-lg border border-slate-200 px-3 py-2.5 dark:border-slate-700">
+            <legend class="px-1 text-sm font-semibold">Cashea</legend>
+            <div class="space-y-3">
+              <p class="text-xs text-slate-600 dark:text-slate-300">Confirma la venta en el portal de Cashea y copia los datos de la orden aprobada.</p>
+              <p id="pos-cashea-aviso" class="hidden text-xs font-medium text-amber-800 dark:text-amber-300" role="status"></p>
+              <div>
+                <label for="pos-cashea-orden" class={claseEtiqueta}>Número de orden aprobada</label>
+                <input id="pos-cashea-orden" type="text" autocomplete="off" spellcheck="false" maxlength="100" class={claseCampo} />
+              </div>
+              <div>
+                <label for="pos-cashea-inicial" class={claseEtiqueta}>Inicial indicada por Cashea ($)</label>
+                <input id="pos-cashea-inicial" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" class={claseCampo} />
+              </div>
+              <div class="flex items-center justify-between gap-2 rounded-md bg-slate-100 px-3 py-2 text-sm dark:bg-slate-800">
+                <span>Saldo financiado</span>
+                <output id="pos-cashea-financiado" for="pos-cashea-inicial" class="font-semibold tabular-nums">—</output>
+              </div>
+            </div>
+          </fieldset>
+          <p id="pos-cashea-pagos-titulo" class="hidden text-sm font-semibold">Cobro de la inicial</p>
           <div id="pos-formulario-pagos"></div>
 
           <!-- Referencia del pago móvil: obligatoria si algún cobro es "Bs pago móvil" (se muestra solo entonces) -->
@@ -326,11 +332,37 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
             <p id="pos-comprobante-error" role="alert" class="mt-1 hidden text-right text-xs text-red-700 dark:text-red-400"></p>
           </div>
 
-          <!-- Cobro rápido (Local Vidrios): datos del cliente opcionales, plegados; el paso «Datos del cliente» se mueve aquí -->
-          <div id="pos-cli-opcional-bloque" class="hidden border-t border-slate-200 pt-3 dark:border-slate-800">
+          <!-- Los datos del cliente son opcionales en cualquier local. -->
+          <div id="pos-cli-opcional-bloque" class="border-t border-slate-200 pt-3 dark:border-slate-800">
             <button id="pos-cli-toggle" type="button" aria-expanded="false" class="text-xs font-medium text-slate-500 hover:text-brand-700 hover:underline dark:text-slate-400 dark:hover:text-brand-300">+ Datos del cliente (opcional)</button>
             <div id="pos-cli-opcional" class="mt-3 hidden">
               <p class="mb-2 text-xs text-slate-500 dark:text-slate-400">Déjalo en blanco si el cliente no quiere dar sus datos. Si escribes algo, completa cédula, nombre y teléfono.</p>
+              <fieldset class="space-y-3">
+                <legend class="sr-only">Datos del cliente</legend>
+                <p class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Datos del cliente</p>
+
+                <div>
+                  <label for="pos-cli-cedula" class={claseEtiqueta}>Cédula *</label>
+                  <div class="mt-1 flex gap-2">
+                    <select id="pos-cli-nac" aria-label="Nacionalidad" class="rounded-lg border border-slate-200 bg-white px-2.5 py-2.5 text-base text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white">
+                      <option value="V">V</option>
+                      <option value="E">E</option>
+                    </select>
+                    <input id="pos-cli-cedula" type="text" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="12345678" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
+                  </div>
+                  <p id="pos-cli-aviso" role="status" class="mt-1 hidden rounded-lg bg-emerald-50 px-3 py-1.5 text-xs text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400"></p>
+                </div>
+
+                <div>
+                  <label for="pos-cli-nombre" class={claseEtiqueta}>Nombre y apellido *</label>
+                  <input id="pos-cli-nombre" type="text" autocomplete="off" autocapitalize="words" maxlength="120" placeholder="Ej: María Pérez" class={claseCampo} />
+                </div>
+
+                <div>
+                  <label for="pos-cli-telefono" class={claseEtiqueta}>Número de teléfono *</label>
+                  <input id="pos-cli-telefono" type="tel" inputmode="tel" autocomplete="off" maxlength="20" placeholder="0414-1234567" class={claseCampo} />
+                </div>
+              </fieldset>
             </div>
           </div>
         </div>
@@ -338,7 +370,7 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
         <p id="pos-confirmar-error" role="alert" class="hidden rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-500/10 dark:text-red-400"></p>
       </div>
 
-      <div class="border-t border-slate-200 bg-slate-50 px-5 pb-4 pt-3 dark:border-slate-800 dark:bg-slate-800/40">
+      <div class="shrink-0 border-t border-slate-200 bg-slate-50 px-5 pb-4 pt-3 group-data-[teclado=true]:py-2 dark:border-slate-800 dark:bg-slate-800/40">
         <div class="flex gap-3">
           <button id="pos-confirmar-no" type="button" class="shrink-0 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700">
             Cancelar
@@ -405,43 +437,6 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
     </div>
   </dialog>
 
-  <!-- Seleccionar código: producto → lista de los códigos de sus unidades disponibles (por si no se puede escanear) -->
-  <dialog
-    id="pos-selector"
-    aria-labelledby="pos-selector-titulo"
-    class="anim-escalar m-auto w-[min(32rem,calc(100vw-1.5rem))] origin-center overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 backdrop:backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
-  >
-    <div class="flex max-h-[88dvh] flex-col">
-      <div class="shrink-0 space-y-3 border-b border-slate-200 px-5 pb-4 pt-5 dark:border-slate-800">
-        <div class="flex items-start justify-between gap-3">
-          <div class="min-w-0">
-            <h2 id="pos-selector-titulo" class="text-base font-semibold">Seleccionar código</h2>
-            <p id="pos-selector-ayuda" class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Busca el producto y elige la unidad que vas a vender.</p>
-          </div>
-          <button id="pos-selector-cerrar" type="button" aria-label="Cerrar" class="shrink-0 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">✕</button>
-        </div>
-        <button id="pos-selector-volver" type="button" class="hidden text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">← Elegir otro producto</button>
-        <input
-          id="pos-selector-buscar"
-          type="search"
-          autocomplete="off"
-          placeholder="Nombre, categoría o referencia..."
-          class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-        />
-        <div id="pos-selector-clave-bloque" class="hidden space-y-2 rounded-lg border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-500/30 dark:bg-amber-500/10">
-          <p class="text-xs font-semibold text-amber-800 dark:text-amber-300">Elegir un código a mano necesita la contraseña de un encargado, supervisor, gerente o administrador</p>
-          <input id="pos-selector-clave" type="password" autocomplete="new-password" placeholder="Su contraseña del sistema" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
-        </div>
-        <p id="pos-selector-autorizado" class="hidden rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300"></p>
-        <p id="pos-selector-error" role="alert" class="hidden rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-500/10 dark:text-red-400"></p>
-      </div>
-      <ul id="pos-selector-lista" class="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800"></ul>
-      <div class="shrink-0 border-t border-slate-200 bg-slate-50 px-5 py-3 dark:border-slate-800 dark:bg-slate-800/40">
-        <button id="pos-selector-listo" type="button" class="w-full rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700">Listo</button>
-      </div>
-    </div>
-  </dialog>
-
   <!-- Elegir a mano el código de una unidad (la etiqueta no se lee): lista de sus códigos disponibles; exige la contraseña de un supervisor -->
   <dialog
     id="pos-manual"
@@ -471,64 +466,55 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
     </div>
   </dialog>
 
-  <!-- Modificar el precio de la venta (precio de promotor): el cliente paga más que el catálogo y la diferencia es la comisión del promotor.
-       Se abre tocando el total en el cobro; lo autoriza SOLO con su contraseña un encargado de este local, un gerente o un administrador -->
-  <!-- Qué precio se va a modificar: el de un promotor (el cliente paga más y hay comisión) o el del local (la tienda cambia el precio) -->
-  <dialog
-    id="pos-precio-modo"
-    aria-labelledby="pos-precio-modo-titulo"
-    class="anim-escalar m-auto w-[min(26rem,calc(100vw-1.5rem))] origin-center overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 backdrop:backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
-  >
-    <div class="border-b border-slate-200 px-5 pb-3 pt-5 dark:border-slate-800">
-      <h2 id="pos-precio-modo-titulo" class="text-base font-semibold">¿Qué precio vas a modificar?</h2>
-      <p class="mt-0.5 text-sm text-slate-600 dark:text-slate-300">Elige cómo se cambia el precio de esta venta.</p>
-    </div>
-    <div class="space-y-3 px-5 py-4">
-        <button type="button" data-modo-precio="promotor" class="block w-full rounded-xl border border-slate-200 p-4 text-left transition hover:border-brand-500 hover:bg-brand-50 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-700 dark:hover:bg-slate-800">
-          <span class="block text-sm font-semibold text-slate-900 dark:text-white">Precio de promotor</span>
-          <span class="mt-1 block text-xs text-slate-600 dark:text-slate-300">El cliente paga más que el catálogo y la diferencia es la comisión del promotor (la tienda se la paga aparte).</span>
-        </button>
-        <button type="button" data-modo-precio="local" class="block w-full rounded-xl border border-slate-200 p-4 text-left transition hover:border-brand-500 hover:bg-brand-50 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-700 dark:hover:bg-slate-800">
-          <span class="block text-sm font-semibold text-slate-900 dark:text-white">Precio del local</span>
-          <span class="mt-1 block text-xs text-slate-600 dark:text-slate-300">La tienda cambia el precio por su cuenta: más caro o con descuento, sin promotor ni comisión.</span>
-        </button>
-        <button type="button" data-modo-precio="divisas" class="block w-full rounded-xl border border-slate-200 p-4 text-left transition hover:border-brand-500 hover:bg-brand-50 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-700 dark:hover:bg-slate-800">
-          <span class="block text-sm font-semibold text-slate-900 dark:text-white">Precio en divisas</span>
-          <span class="mt-1 block text-xs text-slate-600 dark:text-slate-300">El cliente paga todo en dólares en efectivo (o Binance) y el precio baja (p. ej. $12 → $10). Se anota cuánto de eso se le da al promotor.</span>
-        </button>
-    </div>
-    <div class="border-t border-slate-200 bg-slate-50 px-5 py-3 dark:border-slate-800 dark:bg-slate-800/40">
-      <button id="pos-precio-modo-cancelar" type="button" class="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800">Cancelar</button>
-    </div>
-  </dialog>
-
+  <!-- Precios de esta venta -->
   <dialog
     id="pos-precio"
     aria-labelledby="pos-precio-titulo"
     class="anim-escalar m-auto w-[min(26rem,calc(100vw-1.5rem))] origin-center overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 backdrop:backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
   >
     <form id="pos-precio-form" class="flex max-h-[90dvh] flex-col" autocomplete="off" novalidate>
-      <div class="shrink-0 border-b border-slate-200 px-5 pb-3 pt-5 dark:border-slate-800">
-        <h2 id="pos-precio-titulo" class="text-base font-semibold">Precio de promotor</h2>
+      <div class="shrink-0 space-y-3 border-b border-slate-200 px-4 pb-3 pt-4 sm:px-5 dark:border-slate-800">
+        <div class="flex items-center justify-between gap-3">
+          <h2 id="pos-precio-titulo" class="text-lg font-semibold">Cambiar precio</h2>
+          <button type="button" id="pos-precio-cerrar" aria-label="Cerrar" class="grid h-9 w-9 place-items-center rounded-lg text-xl text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">×</button>
+        </div>
+        <div>
+          <p id="pos-precio-producto" class="break-words text-sm font-semibold"></p>
+          <p class="text-xs text-slate-500 dark:text-slate-400"><span id="pos-precio-titulo-texto">Precio de catálogo</span> · <span id="pos-precio-catalogo-monto" class="tabular-nums"></span></p>
+        </div>
+        <div role="group" aria-label="Tipo de precio" class="grid grid-cols-3 gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-800">
+          {([['local', 'Local'], ['promotor', 'Promotor'], ['divisas', 'Divisas']] as const).map(([modo, texto]) => (
+            <button type="button" data-modo-precio={modo} aria-pressed={modo === 'local'} class="min-h-10 rounded-md px-1 text-sm font-semibold text-slate-700 hover:bg-slate-200 aria-pressed:bg-brand-600 aria-pressed:text-white dark:text-slate-200 dark:hover:bg-slate-700">{texto}</button>
+          ))}
+        </div>
       </div>
-      <div class="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-medium text-slate-600 dark:text-slate-300">Escribir el precio en</span>
+      <div class="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3 sm:px-5">
+        <div id="pos-precio-moneda" class="flex items-center justify-between gap-2">
+          <span class="text-xs font-medium text-slate-600 dark:text-slate-300">Moneda del precio</span>
           <div role="group" aria-label="Moneda en que se escribe el precio" class="inline-flex shrink-0 overflow-hidden rounded-md border border-slate-200 text-xs font-semibold dark:border-slate-700">
             <button type="button" id="pos-precio-mon-usd" aria-pressed="true" class="px-3 py-1.5">$</button>
             <button type="button" id="pos-precio-mon-bs" aria-pressed="false" class="border-l border-slate-200 px-3 py-1.5 dark:border-slate-700">Bs</button>
           </div>
         </div>
         <ul id="pos-precio-lineas" class="space-y-3"></ul>
+        <label id="pos-precio-catalogo-opcion" class="hidden items-start gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm font-medium dark:bg-slate-800">
+          <input id="pos-precio-permanente" type="checkbox" checked class="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            Guardar como precio de catálogo
+            <small id="pos-precio-catalogo-ayuda" class="block text-xs font-normal text-slate-600 dark:text-slate-300">Se guarda el precio del local.</small>
+          </span>
+        </label>
         <p id="pos-precio-comision" class="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"></p>
         <fieldset id="pos-promotor-bloque" class="space-y-2">
-          <legend class="text-xs font-medium text-slate-600 dark:text-slate-300">Promotor <span class="font-normal text-slate-400">(opcional)</span></legend>
-          <button type="button" id="pos-promotor-lista-abrir" class="flex w-full items-center justify-center gap-2 rounded-lg border border-brand-300 bg-brand-50 px-3 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-100 dark:border-brand-700 dark:bg-brand-500/10 dark:text-brand-300">Elegir promotor registrado</button>
+          <legend class="text-xs font-medium text-slate-600 dark:text-slate-300">Promotor de la venta</legend>
+          <button type="button" id="pos-promotor-lista-abrir" class="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-left text-sm font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">Elegir promotor</button>
           <div id="pos-promotor-lista" class="hidden rounded-lg border border-slate-200 dark:border-slate-700">
             <input id="pos-promotor-lista-buscar" type="search" autocomplete="off" placeholder="Buscar por nombre o cédula..." aria-label="Buscar promotor registrado" class="w-full rounded-t-lg border-0 border-b border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
             <ul id="pos-promotor-lista-items" class="max-h-52 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800"></ul>
             <p id="pos-promotor-lista-vacio" class="hidden px-3 py-3 text-xs text-slate-500 dark:text-slate-400"></p>
           </div>
+          <details id="pos-promotor-nuevo" class="space-y-2">
+            <summary class="cursor-pointer text-xs font-medium text-slate-600 dark:text-slate-300">Registrar promotor nuevo</summary>
           <div class="flex gap-2">
             <select id="pos-promotor-nac" aria-label="Nacionalidad del promotor" class="rounded-lg border border-slate-200 bg-white px-2.5 py-2.5 text-base text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"><option value="V">V</option><option value="E">E</option></select>
             <input id="pos-promotor-cedula" type="text" inputmode="numeric" maxlength="9" autocomplete="off" placeholder="Cédula" aria-label="Cédula del promotor" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
@@ -537,8 +523,14 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
           <input id="pos-promotor-telefono" type="tel" inputmode="tel" autocomplete="off" placeholder="Teléfono (ej. 0414-1234567)" aria-label="Teléfono del promotor" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
           <input id="pos-promotor-banco" type="text" list="pos-promotor-bancos" autocomplete="off" placeholder="Banco receptor (donde se le paga)" aria-label="Banco receptor del promotor" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
           <datalist id="pos-promotor-bancos">{BANCOS_SUGERIDOS.map((b) => <option value={b} />)}</datalist>
+          </details>
           <p id="pos-promotor-registrado" role="status" class="hidden rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300"></p>
         </fieldset>
+        <dl id="pos-precio-reparto" class="hidden grid-cols-3 gap-2 rounded-lg bg-slate-100 px-2 py-3 text-center dark:bg-slate-800" aria-live="polite">
+          <div><dt class="text-xs text-slate-600 dark:text-slate-300">Cliente paga</dt><dd data-reparto="cobrado" class="break-words text-sm font-semibold tabular-nums"></dd></div>
+          <div><dt class="text-xs text-slate-600 dark:text-slate-300">Local recibe</dt><dd data-reparto="local" class="break-words text-sm font-semibold tabular-nums"></dd></div>
+          <div><dt class="text-xs text-slate-600 dark:text-slate-300">Comisión</dt><dd data-reparto="comision" class="break-words text-sm font-semibold tabular-nums text-emerald-700 dark:text-emerald-300"></dd></div>
+        </dl>
         <div id="pos-precio-clave-bloque" class="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
           <p id="pos-precio-clave-titulo" class="text-xs font-semibold text-slate-700 dark:text-slate-200">Contraseña de un encargado, gerente o administrador</p>
           <input id="pos-precio-clave" type="password" autocomplete="new-password" placeholder="Su contraseña del sistema" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
@@ -602,13 +594,37 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
     </form>
   </dialog>
 
+  <dialog id="pos-cashea-origen" aria-labelledby="pos-cashea-origen-titulo" class="m-auto w-[min(26rem,calc(100%-1.5rem))] rounded-xl border border-slate-200 bg-white p-4 text-slate-900 shadow-xl backdrop:bg-slate-950/60 dark:border-slate-700 dark:bg-slate-900 dark:text-white">
+    <form method="dialog" class="space-y-3">
+      <h2 id="pos-cashea-origen-titulo" class="text-base font-semibold">Elegir local de origen</h2>
+      <label class={claseEtiqueta}>
+        <span id="pos-cashea-origen-producto"></span>
+        <select id="pos-cashea-origen-local" required class={claseCampo}></select>
+      </label>
+      <div class="flex justify-end gap-2">
+        <button value="cancelar" formnovalidate class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-slate-700">Cancelar</button>
+        <button value="agregar" class="bg-marca rounded-lg px-3 py-2 text-sm font-semibold text-white">Agregar</button>
+      </div>
+    </form>
+  </dialog>
   <CamaraEscaner />
+  <div id="pos-qr-foto-lector" hidden></div>
 </DashboardLayout>
+
+<style>
+  #pos-codigo:focus {
+    outline: none;
+  }
+</style>
 
 <script>
   import * as inventoryService from '../lib/inventoryService';
-  import type { VentaRegistrada } from '../lib/inventoryService';
+  import type { DatosVenta, VentaRegistrada } from '../lib/inventoryService';
   import { esGerencia, obtenerSesionActual } from '../lib/auth';
+  import { ErrorDeApi } from '../lib/api';
+  import { MINIMO_CASHEA_USD } from '../utils/cashea';
+  import { puedeDescontarPrecioSinClave, puedeGuardarPrecioDeCaja } from '../lib/permisosPrecios';
+  import { precioDeVentaMixto } from '../utils/precioDeVentaMixto';
   import { esMetodoBolivares, etiquetaMetodoPago, incluyePagoMovil, METODOS_PAGO, pagosDeVenta } from '../utils/pagos';
   import { mensajeSinPrecio, tienePrecioDeVenta } from '../utils/cargaInicial';
   import { FormularioPagos } from '../utils/formularioPagos';
@@ -627,18 +643,23 @@ import { alCambiarDatos } from '../lib/realtime';
   import { esErrorDeRed } from '../utils/red';
   import { alertaUnidadNoVendible, type AlertaUnidad } from '../utils/unidadesVenta';
   import { urlWhatsApp } from '../utils/ticketWhatsApp';
+  import { LOCAL_CONTROLES_ID } from '../lib/constantes-locales';
   import { esClienteSinDatos } from '../utils/clienteSinDatos';
   import { archivoDeTicket, copiarImagenAlPortapapeles } from '../utils/ticketImagen';
   import { compartirArchivos, descargarArchivos, puedeCompartirArchivos } from '../utils/etiquetaImagen';
-  import type { AutorizacionPrecio, ClienteVenta, DatosPromotor, DineroEntregado, MetodoPago, ModoPrecio, PagoVenta, Pendiente, ProductoConRelaciones, UnidadProducto, VentaItem } from '../types/database.types';
+  import type { AutorizacionPrecio, ClienteVenta, DatosPromotor, MetodoPago, ModoPrecio, PagoVenta, Pendiente, ProductoCantidadCashea, ProductoConRelaciones, UnidadProducto, VentaItem } from '../types/database.types';
 
   interface LineaCarrito {
     producto: ProductoConRelaciones;
     cantidad: number;
     /** Unidades concretas escaneadas o elegidas (cada una con su código); el resto de la cantidad sale por orden de llegada */
     unidades: string[];
+    origenes?: VentaItem['origenes_unidades'];
+    origenCantidad?: VentaItem['origen_cantidad'];
     /** Precio modificado y autorizado por un supervisor (mayor al del catálogo: promotor; menor: descuento); si no hay, se cobra el del catálogo */
     precioPromotor?: number;
+    precioLocal?: number;
+    precioLocalBs?: number;
     /** Precio en divisas: lo que se le da al promotor POR UNIDAD (el precio baja por pagar en dólares en efectivo/Binance) */
     comisionDivisas?: number;
     /** Si el precio se escribió en BOLÍVARES: los Bs por unidad (exactos; `precioPromotor` es su equivalente en dólares a la tasa del día) */
@@ -655,9 +676,12 @@ import { alCambiarDatos } from '../lib/realtime';
 
   /** Lo que sale del stock por esa línea: lo que se cobra más lo que se bota */
   const ocupadas = (l: LineaCarrito): number => l.cantidad + (l.danados ?? 0);
+  const piezasDeOtrosLocales = (l: LineaCarrito) => l.unidades.filter((codigo) => l.origenes?.[codigo]);
   const totalDanadosCarrito = (): number => carrito.reduce((suma, l) => suma + (l.danados ?? 0), 0);
   /** Solo el encargado, el gerente y el administrador marcan piezas defectuosas (el servidor lo vuelve a exigir) */
   let puedeMarcarDanados = false;
+  let puedeDescontarSinClave = false;
+  let puedeGuardarPrecioDeCatalogo = false;
   let requiereClaveCodigoManual = true;
   /** La clave de un gerente o administrador para botar 3 o más piezas defectuosas; cubre hasta `cantidad` en total (dura 20 minutos) */
   let autorizacionDanados: { token: string; vence_en: number; autorizado_por: string; cantidad: number } | null = null;
@@ -702,8 +726,7 @@ import { alCambiarDatos } from '../lib/realtime';
   };
   /** El botón de instalación solo existe en el Local Vidrios */
   let instalacionDisponible = false;
-  /** Cobro rápido (Local Vidrios): sin paso de datos del cliente, tipos de cobro de un toque y último tipo recordado */
-  let cobroRapido = false;
+  /** Cobro rápido (Vidrios y Local Accesorios): datos del cliente plegados dentro del cobro */
   /** «Dejar en espera» se muestra en el paso de cobro cuando hay un local activo */
   let esperaDisponible = false;
   /** Datos del promotor que instala (cuando no hay un promotor del precio ya autorizado); viajan con la venta */
@@ -845,6 +868,7 @@ import { alCambiarDatos } from '../lib/realtime';
   }
 
   function renderCarrito() {
+    if (carrito.length === 0) limpiarCashea();
     // Sin ninguna línea con precio de promotor no queda promotor ni autorización (p. ej. tras cobrar o vaciar el carrito)
     if (!carrito.some((l) => l.precioPromotor !== undefined)) {
       promotorVenta = null;
@@ -861,11 +885,12 @@ import { alCambiarDatos } from '../lib/realtime';
         const { producto, cantidad, unidades } = linea;
         const precio = precioDe(linea);
         const subtotal = totalLineaCarrito(linea);
-        const alMaximo = ocupadas(linea) >= producto.stock_actual;
+        const alMaximo = ocupadas(linea) - piezasDeOtrosLocales(linea).length >= producto.stock_actual;
         const danados = linea.danados ?? 0;
         const conPromotor = linea.precioPromotor !== undefined;
-        const esDescuento = conPromotor && precio < producto.precio_venta - 0.005;
-        const esLocal = autorizacionPrecio?.modo === 'local';
+        const baseLocal = linea.precioLocal ?? producto.precio_venta;
+        const esDescuento = conPromotor && precio < producto.precio_venta - 0.005 && precio <= baseLocal;
+        const esLocal = autorizacionPrecio?.modo === 'local' || (autorizacionPrecio?.modo === 'mixto' && precio <= baseLocal);
         const esDivisas = autorizacionPrecio?.modo === 'divisas';
         const detallePrecio = conPromotor
           ? esDivisas
@@ -878,7 +903,7 @@ import { alCambiarDatos } from '../lib/realtime';
               ? `<p class="text-xs font-medium text-sky-700 dark:text-sky-400">Precio del local</p>
              <p class="text-xs text-slate-500 dark:text-slate-400">Lista ${formatearMoneda(producto.precio_venta)} · ${formatearMoneda((precio - producto.precio_venta) * cantidad)} más que el catálogo</p>`
               : `<p class="text-xs font-medium text-amber-700 dark:text-amber-400">Precio de promotor${promotorVenta?.nombre ? ` · ${escaparHtml(promotorVenta.nombre)}` : ''}</p>
-             <p class="text-xs text-slate-500 dark:text-slate-400">Lista ${formatearMoneda(producto.precio_venta)} · comisión ${formatearMoneda((precio - producto.precio_venta) * cantidad)}</p>`
+             <p class="text-xs text-slate-500 dark:text-slate-400">Local ${formatearMoneda(baseLocal)} · comisión ${formatearMoneda((precio - baseLocal) * cantidad)}</p>`
           : '';
         // Las piezas defectuosas (no se cobran) se anotan en el paso de Cobro; aquí solo se recuerda lo anotado
         const bloqueDanados =
@@ -892,7 +917,7 @@ import { alCambiarDatos } from '../lib/realtime';
           ? `<div class="mt-1 flex flex-wrap gap-1">${unidades
               .map(
                 (c) =>
-                  `<span class="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">${escaparHtml(c)}<button type="button" data-quitar-unidad="${producto.id}" data-codigo="${escaparHtml(c)}" aria-label="Quitar la unidad ${escaparHtml(c)}" class="text-slate-400 hover:text-red-600">✕</button></span>`
+                  `<span class="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">${escaparHtml(c)}${linea.origenes?.[c]?.local_nombre ? ` · ${escaparHtml(linea.origenes[c].local_nombre!)}` : ''}<button type="button" data-quitar-unidad="${producto.id}" data-codigo="${escaparHtml(c)}" aria-label="Quitar la unidad ${escaparHtml(c)}" class="text-slate-400 hover:text-red-600">✕</button></span>`
               )
               .join('')}</div>`
           : '';
@@ -905,6 +930,7 @@ import { alCambiarDatos } from '../lib/realtime';
                 <p class="text-xs text-slate-500 dark:text-slate-400">${precioEnLinea(precio, linea.precioPromotor === undefined ? bsFijoDe(producto) : (linea.precioBs ?? null))} c/u</p>
                 ${detallePrecio}
                 ${detalleInstalacion}
+                ${linea.origenCantidad?.local_nombre ? `<p class="text-xs text-slate-500 dark:text-slate-400">${escaparHtml(linea.origenCantidad.local_nombre)}</p>` : ''}
                 ${codigos}
                 ${esPorCantidad(producto) ? '<p class="mt-0.5 text-[11px] text-sky-700 dark:text-sky-400">Por cantidad: no se escanea cada pieza</p>' : ''}
               </div>
@@ -947,9 +973,9 @@ import { alCambiarDatos } from '../lib/realtime';
     barraCobrar.disabled = carrito.length === 0;
   }
 
-  function agregarAlCarrito(productoId: string) {
+  function agregarAlCarrito(productoId: string, eleccion?: { producto: ProductoConRelaciones; origen?: VentaItem['origen_cantidad'] }) {
     limpiarError();
-    const producto = productos.find((p) => p.id === productoId);
+    const producto = eleccion?.producto ?? productos.find((p) => p.id === productoId);
     if (!producto) return;
     if (!tienePrecioDeVenta(producto)) {
       mostrarError(mensajeSinPrecio([producto.nombre]));
@@ -957,23 +983,36 @@ import { alCambiarDatos } from '../lib/realtime';
     }
 
     const linea = carrito.find((l) => l.producto.id === productoId);
-    const cantidadActual = linea ? ocupadas(linea) : 0;
+    if (linea && linea.origenCantidad?.local_id !== eleccion?.origen?.local_id) {
+      mostrarError('Este producto ya está en el carrito con otro local de origen. Quita la línea para cambiar el origen.');
+      return;
+    }
+    const cantidadActual = linea ? ocupadas(linea) - piezasDeOtrosLocales(linea).length : 0;
 
     if (cantidadActual + 1 > producto.stock_actual) {
       mostrarError(`No hay más stock disponible de "${producto.nombre}".`);
       return;
     }
 
-    if (linea) linea.cantidad += 1;
-    else carrito.push({ producto, cantidad: 1, unidades: [] });
+    if (linea) {
+      linea.producto = producto;
+      linea.cantidad += 1;
+    } else carrito.push({ producto, cantidad: 1, unidades: [], origenCantidad: eleccion?.origen });
 
     renderCarrito();
     renderResultados(buscador.value);
     destacarLinea(productoId);
   }
 
+  function actualizarPrecioAlEscanear(unidad: UnidadProducto, producto: ProductoConRelaciones) {
+    if (!unidad.precio_catalogo) return;
+    Object.assign(producto, unidad.precio_catalogo);
+    const linea = carrito.find((l) => l.producto.id === unidad.producto_id);
+    if (linea) Object.assign(linea.producto, unidad.precio_catalogo);
+  }
+
   /** Agrega al carrito ESA unidad (la del código escaneado o elegido en la lista). Devuelve false si no se pudo. */
-  function agregarUnidad(producto: ProductoConRelaciones, codigo: string): boolean {
+  function agregarUnidad(producto: ProductoConRelaciones, codigo: string, origen?: { local_id: string; local_nombre?: string }): boolean {
     limpiarError();
     if (!tienePrecioDeVenta(producto)) {
       mostrarError(mensajeSinPrecio([producto.nombre]));
@@ -983,8 +1022,12 @@ import { alCambiarDatos } from '../lib/realtime';
       mostrarError(`La unidad ${codigo} ya está en el carrito.`);
       return false;
     }
-    const linea = carrito.find((l) => l.producto.id === producto.id);
-    if ((linea ? ocupadas(linea) : 0) + 1 > producto.stock_actual) {
+    if (unidadEnOtraEspera(codigo)) {
+      mostrarError(`La unidad ${codigo} está reservada en otra venta en espera. Retoma esa venta para cobrarla.`);
+      return false;
+    }
+    let linea = carrito.find((l) => l.producto.id === producto.id);
+    if (!origen && (linea ? ocupadas(linea) - piezasDeOtrosLocales(linea).length : 0) + 1 > producto.stock_actual) {
       mostrarError(`No hay más stock disponible de "${producto.nombre}".`);
       return false;
     }
@@ -992,8 +1035,10 @@ import { alCambiarDatos } from '../lib/realtime';
       linea.cantidad += 1;
       linea.unidades.push(codigo);
     } else {
-      carrito.push({ producto, cantidad: 1, unidades: [codigo] });
+      linea = { producto, cantidad: 1, unidades: [codigo] };
+      carrito.push(linea);
     }
+    if (origen) (linea.origenes ??= {})[codigo] = origen;
     renderCarrito();
     renderResultados(buscador.value);
     destacarLinea(producto.id);
@@ -1029,7 +1074,7 @@ import { alCambiarDatos } from '../lib/realtime';
     if (delta < 0 && linea.unidades.length >= linea.cantidad) linea.unidades.pop();
     if (nuevaCantidad <= 0) {
       carrito = carrito.filter((l) => l.producto.id !== productoId);
-    } else if (nuevaCantidad + (linea.danados ?? 0) > linea.producto.stock_actual) {
+    } else if (delta > 0 && nuevaCantidad + (linea.danados ?? 0) - piezasDeOtrosLocales(linea).length > linea.producto.stock_actual) {
       mostrarError(`No hay más stock disponible de "${linea.producto.nombre}".`);
       return;
     } else {
@@ -1076,15 +1121,17 @@ import { alCambiarDatos } from '../lib/realtime';
     imagenTicket.catch(() => {}); // si falla, se vuelve a intentar al tocar el botón y ahí sí se avisa
     document.getElementById('ticket-folio')!.textContent = venta.folio
       ? `Folio #${venta.folio.toString().padStart(4, '0')}`
-      : 'Folio pendiente (se asigna al sincronizar)';
+      : 'Guardada en este equipo · Pendiente de sincronizar';
     document.getElementById('ticket-fecha')!.textContent = new Date(venta.fecha).toLocaleString('es-GT', {
       dateStyle: 'medium',
       timeStyle: 'short',
     });
-    // Venta sin datos del cliente (cobro rápido): no se muestra la línea ni se ofrece abrir un chat de WhatsApp
+    // Los datos del cliente son opcionales. Sin teléfono, el botón de Controles permite elegir el chat.
     const sinCliente = esClienteSinDatos(venta);
     document.getElementById('ticket-cliente')!.textContent = sinCliente ? '' : `Cliente: ${venta.cliente_nombre} · ${venta.cliente_cedula}`;
-    document.getElementById('pos-whatsapp')?.classList.toggle('hidden', sinCliente);
+    const habilitarWhatsApp = venta.local_id === LOCAL_CONTROLES_ID;
+    botonWhatsApp.classList.toggle('hidden', !habilitarWhatsApp);
+    botonWhatsApp.classList.toggle('flex', habilitarWhatsApp);
 
     document.getElementById('ticket-lineas')!.innerHTML = venta.items
       .map(
@@ -1097,6 +1144,12 @@ import { alCambiarDatos } from '../lib/realtime';
       )
       .join('');
     document.getElementById('ticket-total')!.textContent = formatearMoneda(venta.total);
+    document.getElementById('ticket-cashea')!.classList.toggle('hidden', !venta.cashea);
+    if (venta.cashea) {
+      document.getElementById('ticket-cashea-orden')!.textContent = `Cashea · Orden ${venta.cashea.orden}`;
+      document.getElementById('ticket-cashea-inicial')!.textContent = formatearMoneda(venta.cashea.inicial_usd);
+      document.getElementById('ticket-cashea-financiado')!.textContent = formatearMoneda(venta.cashea.financiado_usd);
+    }
     const filaBs = document.getElementById('ticket-bs')!;
     const cobraEnBs = venta.total_bs != null;
     filaBs.classList.toggle('hidden', !cobraEnBs);
@@ -1181,6 +1234,85 @@ import { alCambiarDatos } from '../lib/realtime';
   const contenedorPagos = document.getElementById('pos-formulario-pagos')!;
   const formPagos = new FormularioPagos(contenedorPagos);
 
+  const bloqueCashea = document.getElementById('pos-cashea')!;
+  const botonCasheaCarrito = document.getElementById('pos-cashea-carrito') as HTMLButtonElement;
+  const botonCasheaEspera = document.getElementById('pos-cashea-espera') as HTMLButtonElement;
+  let casheaHabilitado = false;
+  let cajaCasheaCosmos = false;
+  const campoCasheaOrden = document.getElementById('pos-cashea-orden') as HTMLInputElement;
+  const campoCasheaInicial = document.getElementById('pos-cashea-inicial') as HTMLInputElement;
+  const botonVentaEnEspera = document.getElementById('pos-confirmar-espera') as HTMLButtonElement;
+  const esCashea = () => botonCasheaCarrito.getAttribute('aria-pressed') === 'true';
+  const permiteCasheaEntreLocales = () => cajaCasheaCosmos && esCashea() && !esperaActiva;
+  const inicialCashea = () => leerPrecioEscrito(campoCasheaInicial.value, 'USD');
+  const ordenCashea = () => campoCasheaOrden.value.trim().toUpperCase();
+  let intentoCashea: { orden: string; id: string } | null = null;
+  let enviandoCashea = false;
+  let cobroCasheaSinConfirmar: { items: VentaItem[]; datos: DatosVenta } | null = null;
+
+  function bloquearDatosCashea(bloquear: boolean) {
+    for (const seccion of formConfirmar.firstElementChild?.children ?? []) {
+      if (seccion !== errorConfirmar) seccion.toggleAttribute('inert', bloquear);
+    }
+  }
+
+  function marcarCashea(seleccionada: boolean) {
+    botonCasheaCarrito.setAttribute('aria-pressed', String(seleccionada));
+    botonCasheaEspera.setAttribute('aria-pressed', String(seleccionada));
+  }
+
+  function limpiarCashea() {
+    marcarCashea(false);
+    bloqueCashea.classList.add('hidden');
+    campoCasheaOrden.value = '';
+    campoCasheaInicial.value = '';
+    intentoCashea = null;
+    cobroCasheaSinConfirmar = null;
+  }
+
+  function problemaCashea(): string | null {
+    if (totalDelCarrito() < MINIMO_CASHEA_USD) return `Cashea está disponible para ventas desde ${formatearMoneda(MINIMO_CASHEA_USD)}.`;
+    if (totalDanadosCarrito() > 0) return 'Registra las piezas defectuosas en Descargo antes de cobrar con Cashea.';
+    if (carrito.some((l) => l.unidades.some((codigo) => manualPorProducto.get(l.producto.id)?.codigos.has(codigo)))) {
+      return 'Para cobrar con Cashea, escanea la etiqueta de cada pieza.';
+    }
+    if (carrito.some((l) => l.instalacion?.por === 'PROMOTOR')) {
+      return 'La instalación por promotor se debe cobrar por separado en ventas Cashea.';
+    }
+    if (navigator.onLine === false) return 'Conéctate a internet para verificar la orden y registrar la venta Cashea.';
+    return null;
+  }
+
+  function pintarFormaDeCobro() {
+    const conCashea = esCashea();
+    const total = totalDelCarrito();
+    const inicial = conCashea ? inicialCashea() : null;
+    const inicialValida = inicial !== null && inicial > 0 && inicial < total;
+    const aviso = document.getElementById('pos-cashea-aviso')!;
+    const problema = conCashea ? problemaCashea() : null;
+    aviso.textContent = problema ?? '';
+    aviso.classList.toggle('hidden', !problema);
+    bloqueCashea.classList.toggle('hidden', !conCashea);
+    document.getElementById('pos-cashea-pagos-titulo')!.classList.toggle('hidden', !conCashea || !inicialValida || !!problema);
+    document.getElementById('pos-cashea-financiado')!.textContent = inicialValida ? formatearMoneda(total - inicial) : '—';
+    contenedorPagos.classList.toggle('hidden', conCashea && (!inicialValida || !!problema));
+    botonVentaEnEspera.classList.toggle('hidden', !esperaDisponible || pasos[pasoActual] !== 'pago' || conCashea);
+    formPagos.establecerTotal(conCashea ? (inicialValida ? inicial : 0) : total, conCashea ? null : totalBsExactoDelCarrito());
+    pintarTotalesCobro();
+  }
+
+  function cambiarModalidadCashea(seleccionada: boolean) {
+    if (!seleccionada && carrito.some((linea) => linea.origenCantidad || piezasDeOtrosLocales(linea).length > 0)) {
+      mostrarError('Retira las piezas de otros locales para volver a una venta habitual.');
+      return;
+    }
+    marcarCashea(seleccionada);
+    pintarFormaDeCobro();
+  }
+  botonCasheaCarrito.addEventListener('click', () => cambiarModalidadCashea(!esCashea()));
+  botonCasheaEspera.addEventListener('click', () => cambiarModalidadCashea(!esCashea()));
+  campoCasheaInicial.addEventListener('input', pintarFormaDeCobro);
+
   // --- Referencia del pago móvil (4 dígitos; ya no se pide foto) ---------------------------------------
   const bloqueComprobante = document.getElementById('pos-comprobante')!;
   const errorComprobante = document.getElementById('pos-comprobante-error')!;
@@ -1207,8 +1339,7 @@ import { alCambiarDatos } from '../lib/realtime';
   formPagos.fijarExtraBajoMetodos(bloqueComprobante);
   pintarComprobante();
 
-  // --- Cobro rápido (Local Vidrios): los datos del cliente son opcionales y viven dentro del cobro ---------------------
-  const bloqueClienteOpcional = document.getElementById('pos-cli-opcional-bloque')!;
+  // --- Cobro rápido: los datos opcionales del cliente viven dentro del cobro ---------------------
   const contenedorClienteOpcional = document.getElementById('pos-cli-opcional')!;
   const botonClienteOpcional = document.getElementById('pos-cli-toggle') as HTMLButtonElement;
   const clienteSinEscribir = () => ![campoCedula, campoNombre, campoTelefono].some((c) => c.value.trim() !== '');
@@ -1216,20 +1347,6 @@ import { alCambiarDatos } from '../lib/realtime';
     contenedorClienteOpcional.classList.toggle('hidden', !abierto);
     botonClienteOpcional.setAttribute('aria-expanded', String(abierto));
     botonClienteOpcional.textContent = abierto ? '− Quitar los datos del cliente' : '+ Datos del cliente (opcional)';
-  }
-  /** Convierte el paso «Datos del cliente» en un bloque plegable dentro del cobro (solo en el Local Vidrios). */
-  function activarCobroRapido(ultimoMetodo: MetodoPago | null) {
-    if (cobroRapido) return;
-    cobroRapido = true;
-    const fieldset = dialogoConfirmar.querySelector<HTMLElement>('fieldset[data-paso="cliente"]');
-    if (fieldset) {
-      fieldset.removeAttribute('data-paso');
-      fieldset.classList.remove('hidden');
-      contenedorClienteOpcional.appendChild(fieldset);
-    }
-    bloqueClienteOpcional.classList.remove('hidden');
-    mostrarClienteOpcional(false);
-    formPagos.activarCobroRapido(ultimoMetodo);
   }
   botonClienteOpcional.addEventListener('click', () => {
     const abrir = contenedorClienteOpcional.classList.contains('hidden');
@@ -1265,7 +1382,8 @@ import { alCambiarDatos } from '../lib/realtime';
 
   // Los datos del cliente solo viven mientras dura la venta (se borran al cobrar).
   function limpiarDatosCliente() {
-    if (cobroRapido) mostrarClienteOpcional(false);
+    limpiarCashea();
+    mostrarClienteOpcional(false);
     for (const c of [campoCedula, campoNombre, campoTelefono]) c.value = '';
     campoNac.value = 'V';
     autollenado = null;
@@ -1303,15 +1421,23 @@ import { alCambiarDatos } from '../lib/realtime';
   }
 
   /** Devuelve los datos del cliente y los pagos ya validados, o muestra el primer error y devuelve null. */
-  function leerDatosCliente(): { cliente: ClienteVenta | null; pagos: PagoVenta[]; vuelto: DineroEntregado | null } | null {
+  function leerDatosCliente(): Pick<DatosVenta, 'cliente' | 'pagos' | 'vuelto' | 'cashea'> | null {
     // Cobro rápido: sin nada escrito la venta sale sin datos del cliente; si se escribió algo, se valida completo
-    const sinCliente = cobroRapido && clienteSinEscribir();
+    const sinCliente = clienteSinEscribir();
+    if (!sinCliente) mostrarClienteOpcional(true);
     const cliente = sinCliente ? null : validarCliente();
-    if (!sinCliente && !cliente) {
-      if (cobroRapido) mostrarClienteOpcional(true);
-      else irAlPaso('cliente'); // el error estaba en los datos del cliente: se vuelve a ese paso
-      validarCliente();
-      return null;
+    if (!sinCliente && !cliente) return null;
+    let cashea: DatosVenta['cashea'];
+    if (esCashea()) {
+      const problema = problemaCashea();
+      if (problema) return fallar(problema, null);
+      const orden = ordenCashea();
+      if (!orden || orden.length > 100) return fallar('Escribe el número de la orden aprobada en Cashea.', campoCasheaOrden);
+      const inicial = inicialCashea();
+      if (inicial === null || inicial <= 0 || inicial >= totalDelCarrito()) {
+        return fallar('La inicial debe ser mayor que $0 y menor que el total de la venta.', campoCasheaInicial);
+      }
+      cashea = { orden, inicial_usd: inicial };
     }
     const lectura = formPagos.leer();
     if (!lectura.ok) return fallar(lectura.mensaje, lectura.foco);
@@ -1319,10 +1445,10 @@ import { alCambiarDatos } from '../lib/realtime';
       return fallar('El precio en divisas solo vale si se paga todo con efectivo $ o Binance. Cambia la forma de pago o quita el precio en divisas.', null);
     }
     errorConfirmar.classList.add('hidden');
-    return { cliente, pagos: lectura.pagos, vuelto: lectura.vuelto };
+    return { cliente, pagos: lectura.pagos, vuelto: lectura.vuelto, cashea };
   }
 
-  /** Paso previo: muestra el resumen y pide los datos del cliente; la venta solo se registra al confirmar. */
+  /** Paso previo: muestra el resumen y abre el cobro; la venta solo se registra al confirmar. */
   function pedirConfirmacion() {
     if (carrito.length === 0 || dialogoConfirmar.open) return;
     if (autorizacionVencida() || autorizacionDanadosVencida()) return;
@@ -1330,13 +1456,13 @@ import { alCambiarDatos } from '../lib/realtime';
     pintarResumenConfirmar();
 
     errorConfirmar.classList.add('hidden');
-    // Pasos: si falta escanear alguna unidad, primero eso; después los datos del cliente y, al final, el cobro
-    const restantes: Paso[] = cobroRapido ? ['pago'] : ['cliente', 'pago'];
-    pasos = pendientesDeEscanear().length > 0 ? ['escaneo', ...restantes] : restantes;
+    pasos = !cobroCasheaSinConfirmar && pendientesDeEscanear().length > 0 ? ['escaneo', 'pago'] : ['pago'];
     pasoActual = 0;
-    if (cobroRapido) mostrarClienteOpcional(!clienteSinEscribir()); // si ya había datos escritos, el bloque queda abierto
+    mostrarClienteOpcional(!clienteSinEscribir()); // si ya había datos escritos, el bloque queda abierto
     pintarPasos();
     dialogoConfirmar.showModal();
+    bloquearDatosCashea(!!cobroCasheaSinConfirmar);
+    if (cobroCasheaSinConfirmar) fallar('Reintenta con la misma orden para confirmar el registro.', null);
     enfocarPaso();
   }
 
@@ -1346,12 +1472,21 @@ import { alCambiarDatos } from '../lib/realtime';
   }
 
   document.getElementById('pos-confirmar-no')!.addEventListener('click', () => {
+    if (enviandoCashea) return;
+    if (cobroCasheaSinConfirmar) {
+      dialogoConfirmar.close();
+      mostrarError('Consulta la orden Cashea en Ventas realizadas o abre Cobro para confirmar el registro.');
+      return;
+    }
     if (pasoActual > 0) retroceder();
     else dialogoConfirmar.close();
   });
   // Clic en el fondo oscuro = cancelar (los datos escritos se conservan si se reabre)
   dialogoConfirmar.addEventListener('click', (e) => {
-    if (e.target === dialogoConfirmar) dialogoConfirmar.close();
+    if (!enviandoCashea && e.target === dialogoConfirmar) dialogoConfirmar.close();
+  });
+  dialogoConfirmar.addEventListener('cancel', (e) => {
+    if (enviandoCashea) e.preventDefault();
   });
   formConfirmar.addEventListener('input', () => errorConfirmar.classList.add('hidden'));
   campoCedula.addEventListener('input', () => {
@@ -1361,13 +1496,14 @@ import { alCambiarDatos } from '../lib/realtime';
   campoNac.addEventListener('change', programarBusquedaCliente);
   formConfirmar.addEventListener('submit', (e) => {
     e.preventDefault();
+    if (enviandoCashea) return;
+    if (cobroCasheaSinConfirmar) {
+      void procesarVenta(cobroCasheaSinConfirmar.datos);
+      return;
+    }
     const paso = pasos[pasoActual];
     if (paso === 'escaneo') {
       if (pendientesDeEscanear().length === 0) avanzar();
-      return;
-    }
-    if (paso === 'cliente') {
-      if (validarCliente()) avanzar();
       return;
     }
     const datos = leerDatosCliente();
@@ -1379,11 +1515,11 @@ import { alCambiarDatos } from '../lib/realtime';
       bloqueComprobante.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return fallar('Falta la referencia del pago móvil (4 dígitos).', campoReferencia);
     }
-    dialogoConfirmar.close();
+    if (!datos.cashea) dialogoConfirmar.close();
     procesarVenta(datos);
   });
 
-  async function procesarVenta(datos: { cliente: ClienteVenta | null; pagos: PagoVenta[]; vuelto: DineroEntregado | null }) {
+  async function procesarVenta(datos: Pick<DatosVenta, 'cliente' | 'pagos' | 'vuelto' | 'cashea'>) {
     if (carrito.length === 0) return;
     limpiarError();
     if (autorizacionVencida() || autorizacionesManualesVencidas() || autorizacionDanadosVencida()) return;
@@ -1396,9 +1532,16 @@ import { alCambiarDatos } from '../lib/realtime';
     botonProcesar.disabled = true;
     botonProcesar.textContent = 'Procesando...';
     barraCobrar.disabled = true;
+    if (datos.cashea) {
+      enviandoCashea = true;
+      bloquearDatosCashea(true);
+      botonSiguiente.disabled = true;
+      botonAtras.disabled = true;
+      pintarBotonPrincipal();
+    }
 
     try {
-      const items: VentaItem[] = carrito.map((l) => ({
+      const items: VentaItem[] = cobroCasheaSinConfirmar?.items ?? carrito.map((l) => ({
         producto_id: l.producto.id,
         nombre: l.producto.nombre,
         codigo_barras: l.producto.codigo_barras,
@@ -1406,8 +1549,11 @@ import { alCambiarDatos } from '../lib/realtime';
         precio_unitario: precioDe(l),
         // El precio de catálogo solo se anota en las líneas con precio modificado (el servidor lo vuelve a leer del catálogo)
         precio_lista: l.precioPromotor !== undefined ? l.producto.precio_venta : undefined,
+        precio_local: l.precioLocal,
         ...(l.instalacion ? { instalacion_por: l.instalacion.por, instalacion_usd: l.instalacion.usd } : {}),
         unidades: l.unidades.length ? [...l.unidades] : undefined,
+        ...(piezasDeOtrosLocales(l).length ? { origenes_unidades: Object.fromEntries(piezasDeOtrosLocales(l).map((codigo) => [codigo, l.origenes![codigo]])) } : {}),
+        ...(l.origenCantidad ? { origen_cantidad: l.origenCantidad } : {}),
         // Piezas defectuosas (productos por cantidad): no se cobran, salen del stock como baja junto con la venta
         ...((l.danados ?? 0) > 0 ? { danados: l.danados, danados_motivo: l.danadosMotivo ?? null } : {}),
         // Las unidades elegidas a mano (la etiqueta no se leía) viajan con la autorización del supervisor que las permitió
@@ -1418,8 +1564,12 @@ import { alCambiarDatos } from '../lib/realtime';
         })(),
       }));
       const sesion = await obtenerSesionActual();
-      const venta = await inventoryService.registrarVenta(items, {
+      if (datos.cashea && intentoCashea?.orden !== datos.cashea.orden) {
+        intentoCashea = { orden: datos.cashea.orden, id: crypto.randomUUID() };
+      }
+      const cobro: DatosVenta = cobroCasheaSinConfirmar?.datos ?? {
         ...datos,
+        operacionCasheaId: datos.cashea ? intentoCashea?.id : undefined,
         tasa_cambio: tasa,
         vendedor_nombre: sesion?.nombre,
         referenciaPagoMovil: incluyePagoMovil(datos.pagos) ? campoReferencia.value : null,
@@ -1427,7 +1577,10 @@ import { alCambiarDatos } from '../lib/realtime';
         precioPromotor: autorizacionPrecio ? { promotor: promotorVenta?.datos ?? null, autorizacion: autorizacionPrecio } : null,
         promotorInstalacion: hayInstalacionDelPromotor(items) ? promotorInstalacion : null,
         autorizacionDanados: totalDanadosCarrito() >= UMBRAL_CLAVE_DANADOS && autorizacionDanados ? { token: autorizacionDanados.token, vence_en: autorizacionDanados.vence_en, autorizado_por: autorizacionDanados.autorizado_por } : null,
-      });
+      };
+      if (datos.cashea) cobroCasheaSinConfirmar = { items, datos: cobro };
+      const venta = await inventoryService.registrarVenta(items, cobro);
+      if (datos.cashea) dialogoConfirmar.close();
       mostrarTicket(venta);
       carrito = [];
       manualPorProducto.clear();
@@ -1445,10 +1598,24 @@ import { alCambiarDatos } from '../lib/realtime';
         await cargarProductos();
         renderCarrito();
       }
-      mostrarError(err instanceof Error ? err.message : 'No se pudo procesar la venta.');
+      const mensaje = err instanceof Error ? err.message : 'No se pudo procesar la venta.';
+      if (datos.cashea) {
+        const incierto = esErrorDeRed(err) || (err instanceof ErrorDeApi && (err.status === 408 || err.status >= 500));
+        if (!incierto) cobroCasheaSinConfirmar = null;
+        fallar(cobroCasheaSinConfirmar ? 'No se pudo confirmar el registro. Reintenta con la misma orden para recuperar la venta si ya se guardó.' : mensaje, null);
+        errorConfirmar.scrollIntoView({ block: 'nearest' });
+      } else mostrarError(mensaje);
       // Si el rechazo fue por una unidad que otro dispositivo ya vendió, se identifica y se quita del carrito
-      if (!(err instanceof inventoryService.VentaIncompletaError)) await revalidarUnidadesCarrito();
+      // Un intento incierto de Cashea debe poder repetirse con la misma orden y las mismas piezas.
+      if (!datos.cashea && !(err instanceof inventoryService.VentaIncompletaError)) await revalidarUnidadesCarrito();
     } finally {
+      if (datos.cashea) {
+        enviandoCashea = false;
+        bloquearDatosCashea(!!cobroCasheaSinConfirmar);
+        botonSiguiente.disabled = false;
+        botonAtras.disabled = false;
+        pintarBotonPrincipal();
+      }
       botonProcesar.textContent = 'Procesar venta';
       botonProcesar.disabled = carrito.length === 0;
       barraCobrar.disabled = carrito.length === 0;
@@ -1462,6 +1629,7 @@ import { alCambiarDatos } from '../lib/realtime';
     if (dialogoConfirmar.open) {
       pedirConfirmacionActualiza();
     }
+    if (dialogoPrecio.open) pintarPrecioCatalogo(productoDestacadoPrecio);
   });
 
   function iniciarNuevaVenta() {
@@ -1481,6 +1649,63 @@ import { alCambiarDatos } from '../lib/realtime';
 
   let primeraCarga = true;
 
+  type EventoInstalar = Event & { prompt: () => Promise<unknown> };
+  let instalacionPendiente: EventoInstalar | undefined;
+  const respaldo = document.getElementById('pos-respaldo')!;
+  const instalacion = document.getElementById('pos-instalar') as HTMLButtonElement;
+  const estadoRespaldo = document.getElementById('pos-preparacion')!;
+  function actualizarVisibilidadRespaldo() {
+    const visible = !instalacion.hidden || !!estadoRespaldo.textContent;
+    respaldo.classList.toggle('hidden', !visible);
+    respaldo.classList.toggle('flex', visible);
+  }
+  window.addEventListener('beforeinstallprompt', (evento) => {
+    evento.preventDefault();
+    instalacionPendiente = evento as EventoInstalar;
+    instalacion.hidden = false;
+    actualizarVisibilidadRespaldo();
+  });
+  instalacion.addEventListener('click', async () => {
+    instalacion.hidden = true;
+    actualizarVisibilidadRespaldo();
+    await instalacionPendiente?.prompt();
+    instalacionPendiente = undefined;
+    void navigator.storage?.persist?.().catch(() => {});
+  });
+
+  async function prepararRespaldo() {
+    if (!import.meta.env.PROD || !inventoryService.obtenerEstadoConexion().usaServidor || !navigator.onLine || !('serviceWorker' in navigator)) return;
+    estadoRespaldo.textContent = 'Preparando Ventas para usar sin conexión…';
+    actualizarVisibilidadRespaldo();
+    try {
+      await Promise.all([inventoryService.prepararEtiquetasPos(), import('html5-qrcode')]);
+      const registro = await navigator.serviceWorker.ready;
+      const recursos = performance.getEntriesByType('resource')
+        .map((entrada) => entrada.name)
+        .filter((recurso) => recurso.startsWith(location.origin + '/_astro/'));
+      await new Promise<void>((resolve, reject) => {
+        const canal = new MessageChannel();
+        const cerrar = () => canal.port1.close();
+        const tiempo = window.setTimeout(() => {
+          cerrar();
+          reject(new Error('La preparación de Ventas tardó demasiado.'));
+        }, 15_000);
+        canal.port1.onmessage = ({ data }) => {
+          window.clearTimeout(tiempo);
+          cerrar();
+          if (data === true) resolve();
+          else reject(new Error('No se pudo guardar la página de Ventas.'));
+        };
+        registro.active!.postMessage({ tipo: 'preparar-ventas', recursos }, [canal.port2]);
+      });
+      estadoRespaldo.textContent = '';
+    } catch {
+      estadoRespaldo.textContent = 'No se pudo preparar el respaldo. Vuelve a abrir Ventas con internet.';
+    } finally {
+      actualizarVisibilidadRespaldo();
+    }
+  }
+
   async function cargarProductos() {
     const lista = await inventoryService.listarProductos();
     await cargarEsperas();
@@ -1496,8 +1721,10 @@ import { alCambiarDatos } from '../lib/realtime';
       primeraCarga = false;
       animarLista(resultados);
     }
-    ajustarCarritoAlStock();
-    await revalidarUnidadesCarrito();
+    if (!enviandoCashea && !cobroCasheaSinConfirmar) {
+      ajustarCarritoAlStock();
+      await revalidarUnidadesCarrito();
+    }
     renderResultados(buscador.value);
   }
 
@@ -1506,7 +1733,7 @@ import { alCambiarDatos } from '../lib/realtime';
    * se quita del carrito con un aviso (así la venta no se rechaza al cobrar). Sin conexión no se puede comprobar.
    */
   async function revalidarUnidadesCarrito() {
-    const codigos = carrito.flatMap((l) => l.unidades);
+    const codigos = carrito.flatMap((l) => l.unidades.filter((codigo) => !l.origenes?.[codigo]));
     if (codigos.length === 0) return;
     let disponibles: UnidadProducto[];
     try {
@@ -1536,6 +1763,11 @@ import { alCambiarDatos } from '../lib/realtime';
     const avisos: string[] = [];
     for (const linea of [...carrito]) {
       const actual = productos.find((p) => p.id === linea.producto.id);
+      if (linea.origenCantidad) continue; // el catálogo de caja no refleja ese inventario; se valida al cobrar
+      if (piezasDeOtrosLocales(linea).length) {
+        if (actual) linea.producto = actual;
+        continue;
+      }
       if (!actual) {
         carrito = carrito.filter((l) => l !== linea);
         avisos.push(`"${linea.producto.nombre}" ya no está disponible y se quitó del carrito.`);
@@ -1546,6 +1778,8 @@ import { alCambiarDatos } from '../lib/realtime';
       if (linea.precioPromotor !== undefined && Math.abs(actual.precio_venta - (linea.listaAutorizada ?? actual.precio_venta)) > 0.005) {
         delete linea.precioPromotor;
         delete linea.precioBs;
+        delete linea.precioLocal;
+        delete linea.precioLocalBs;
         delete linea.listaAutorizada;
         delete linea.comisionDivisas;
         avisos.push(`El precio de "${actual.nombre}" cambió en el catálogo: se quitó el precio modificado de esa línea.`);
@@ -1726,6 +1960,8 @@ import { alCambiarDatos } from '../lib/realtime';
   const dialogoPrecio = document.getElementById('pos-precio') as HTMLDialogElement;
   const formPrecio = document.getElementById('pos-precio-form') as HTMLFormElement;
   const listaPrecio = document.getElementById('pos-precio-lineas') as HTMLUListElement;
+  const tituloPrecio = document.getElementById('pos-precio-titulo-texto')!;
+  const montoCatalogo = document.getElementById('pos-precio-catalogo-monto')!;
   const promotorNac = document.getElementById('pos-promotor-nac') as HTMLSelectElement;
   const promotorCedula = document.getElementById('pos-promotor-cedula') as HTMLInputElement;
   const promotorNombre = document.getElementById('pos-promotor-nombre') as HTMLInputElement;
@@ -1735,28 +1971,51 @@ import { alCambiarDatos } from '../lib/realtime';
   const campoClaveSupervisor = document.getElementById('pos-precio-clave') as HTMLInputElement;
   const errorPrecio = document.getElementById('pos-precio-error') as HTMLParagraphElement;
   const botonAutorizar = document.getElementById('pos-precio-guardar') as HTMLButtonElement;
+  const precioPermanente = document.getElementById('pos-precio-permanente') as HTMLInputElement;
 
-  const dialogoModo = document.getElementById('pos-precio-modo') as HTMLDialogElement;
-  /** Modo con el que está abierta la ventana de precios: "promotor" (más caro, con comisión) o "local" (la tienda cambia el precio) */
-  let modoPrecio: ModoPrecio = 'promotor';
+  type ModoDialogoPrecio = 'local' | 'promotor' | 'divisas';
+  let modoPrecio: ModoDialogoPrecio = 'local';
+  const guardarCatalogoPorModo = { local: true, promotor: false };
+  const puedeGuardarCatalogo = () => modoPrecio !== 'divisas' && puedeGuardarPrecioDeCatalogo;
   let productoDestacadoPrecio: string | undefined;
+  const datosNuevaPersona = document.getElementById('pos-promotor-nuevo') as HTMLDetailsElement;
+  const botonesModoPrecio = [...dialogoPrecio.querySelectorAll<HTMLButtonElement>('button[data-modo-precio]')];
+  const bloquePromotor = document.getElementById('pos-promotor-bloque')!;
+  const repartoPrecio = document.getElementById('pos-precio-reparto')!;
+  const promotorElegir = document.getElementById('pos-promotor-lista-abrir')!;
 
-  /** Primero se elige qué precio se modifica (promotor o local); después se abre la ventana de precios con ese modo. */
   function elegirModoPrecio(productoDestacado?: string) {
-    if (carrito.length === 0) return;
+    if (!carrito.length) return;
     productoDestacadoPrecio = productoDestacado;
-    dialogoModo.showModal();
+    abrirDialogoPrecio(productoDestacado);
   }
-  dialogoModo.addEventListener('click', (e) => {
-    const boton = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-modo-precio]');
-    if (!boton) return;
-    dialogoModo.close();
-    void abrirPrecioPromotor(boton.dataset.modoPrecio === 'local' ? 'local' : boton.dataset.modoPrecio === 'divisas' ? 'divisas' : 'promotor', productoDestacadoPrecio);
-  });
-  document.getElementById('pos-precio-modo-cancelar')!.addEventListener('click', () => dialogoModo.close());
+
+  function seleccionarModoPrecio(modo: ModoDialogoPrecio) {
+    modoPrecio = modo;
+    precioPermanente.checked = modo !== 'divisas' && guardarCatalogoPorModo[modo];
+    for (const boton of botonesModoPrecio) boton.setAttribute('aria-pressed', String(boton.dataset.modoPrecio === modo));
+    for (const grupo of listaPrecio.querySelectorAll<HTMLElement>('[data-campo-precio]')) {
+      grupo.hidden = !grupo.dataset.campoPrecio?.split(' ').includes(modo);
+    }
+    bloquePromotor.classList.toggle('hidden', modo === 'local');
+    document.getElementById('pos-precio-moneda')!.classList.toggle('hidden', modo === 'divisas');
+    campoClaveSupervisor.value = '';
+    errorPrecio.classList.add('hidden');
+    pintarMonedaPrecio();
+    textoComision();
+  }
+
+  for (const boton of botonesModoPrecio) {
+    boton.addEventListener('click', () => {
+      const modo = boton.dataset.modoPrecio as ModoDialogoPrecio;
+      if (!botonAutorizar.disabled && modo !== modoPrecio) seleccionarModoPrecio(modo);
+    });
+  }
 
   const numeroEscrito = (texto: string): number => Number(texto.trim().replace(',', '.'));
-  const camposPrecio = () => [...listaPrecio.querySelectorAll<HTMLInputElement>('input[data-precio-de]')];
+  const camposMixtos = () => [...listaPrecio.querySelectorAll<HTMLInputElement>('input[data-precio-de], input[data-local-de]')];
+  const camposPrecio = () => [...listaPrecio.querySelectorAll<HTMLInputElement>('[data-campo-precio]:not([hidden]) input:not([data-comision-de])')];
+  const idCampoPrecio = (c: HTMLInputElement) => c.dataset.precioDe ?? c.dataset.localDe ?? c.dataset.divisaDe;
   /** Precio en divisas: la comisión por unidad escrita para ese producto (null si está vacía o no es un número válido) */
   const comisionEscrita = (productoId: string): number | null => {
     const campo = listaPrecio.querySelector<HTMLInputElement>(`input[data-comision-de="${CSS.escape(productoId)}"]`);
@@ -1783,7 +2042,7 @@ import { alCambiarDatos } from '../lib/realtime';
 
   /** Lo escrito en un campo: dólares (con la tasa si se escribió en Bs) y los Bs exactos; null si no es un número válido */
   function leerCampoPrecio(campo: HTMLInputElement): { usd: number; bs: number | null } | null {
-    if (monedaPrecio === 'BS') {
+    if (!campo.dataset.divisaDe && monedaPrecio === 'BS') {
       const tasa = tasaActual.get();
       const bs = leerPrecioEscrito(campo.value, 'BS');
       if (!tasa || bs === null || !(bs > 0)) return null;
@@ -1793,38 +2052,56 @@ import { alCambiarDatos } from '../lib/realtime';
     return Number.isFinite(usd) && usd > 0 ? { usd, bs: null } : null;
   }
 
-  /** Precios escritos distintos al del catálogo (más caros o más baratos): [línea, precio en $, Bs si se escribió en Bs]. Los campos vacíos o iguales al catálogo no cuentan. */
-  function preciosEscritos(): { linea: LineaCarrito; precio: number; bs: number | null }[] {
-    const resultado: { linea: LineaCarrito; precio: number; bs: number | null }[] = [];
+  function preciosEscritos() {
+    const porProducto = new Map<string, { local?: HTMLInputElement; promotor?: HTMLInputElement }>();
     for (const campo of camposPrecio()) {
-      const linea = carrito.find((l) => l.producto.id === campo.dataset.precioDe);
-      const leido = campo.value.trim() === '' ? null : leerCampoPrecio(campo);
-      if (linea && leido && Math.abs(leido.usd - linea.producto.precio_venta) > 0.005) resultado.push({ linea, precio: leido.usd, bs: leido.bs });
+      const id = idCampoPrecio(campo);
+      if (!id) continue;
+      const grupo = porProducto.get(id) ?? {};
+      if (campo.dataset.localDe) grupo.local = campo;
+      else grupo.promotor = campo;
+      porProducto.set(id, grupo);
     }
-    return resultado;
+    return carrito.flatMap((linea) => {
+      const grupo = porProducto.get(linea.producto.id);
+      const local = grupo?.local?.value.trim() ? leerCampoPrecio(grupo.local) : null;
+      const promotor = grupo?.promotor?.value.trim() ? leerCampoPrecio(grupo.promotor) : null;
+      if (!local && !promotor) return [];
+      const catalogo = linea.producto.precio_venta;
+      const precio = modoPrecio === 'divisas'
+        ? precioDeVentaMixto(catalogo, promotor?.usd ?? null, null)
+        : precioDeVentaMixto(catalogo, local?.usd ?? null, promotor?.usd ?? null);
+      return [{ linea, ...precio, tieneLocal: !!local, tienePromotor: !!promotor, bs: promotor?.bs ?? local?.bs ?? null, localBs: local?.bs ?? null }];
+    });
   }
 
   /** Debajo de cada campo: su equivalente en la otra moneda (según la tasa de hoy) */
   function pintarEquivalentesPrecio() {
     const tasa = tasaActual.get();
     for (const campo of camposPrecio()) {
-      const destino = listaPrecio.querySelector<HTMLElement>(`[data-equiv-de="${CSS.escape(campo.dataset.precioDe ?? '')}"]`);
+      const destino = campo.parentElement?.querySelector<HTMLElement>('[data-equiv]');
       if (!destino) continue;
+      if (modoPrecio === 'divisas') {
+        destino.textContent = '';
+        continue;
+      }
       const leido = campo.value.trim() === '' ? null : leerCampoPrecio(campo);
       destino.textContent = !leido || !tasa ? '' : monedaPrecio === 'BS' ? `≈ ${formatearMoneda(leido.usd)} a la tasa de hoy` : `≈ ${formatearBolivares(convertirABs(leido.usd, tasa))}`;
     }
   }
 
   function cambiarMonedaPrecio(nueva: 'USD' | 'BS') {
-    if (nueva === monedaPrecio || (nueva === 'BS' && !tasaActual.get())) return;
+    if (botonAutorizar.disabled || nueva === monedaPrecio || (nueva === 'BS' && !tasaActual.get())) return;
     const tasa = tasaActual.get();
     // Lo que ya se escribió se convierte para no perderlo
-    for (const campo of camposPrecio()) {
+    for (const campo of camposMixtos()) {
       const leido = campo.value.trim() === '' ? null : leerCampoPrecio(campo);
-      const linea = carrito.find((l) => l.producto.id === campo.dataset.precioDe);
+      const linea = carrito.find((l) => l.producto.id === idCampoPrecio(campo));
       if (leido && tasa) campo.value = nueva === 'BS' ? textoPrecioCampo(Math.round(convertirABs(leido.usd, tasa) * 100) / 100) : leido.usd.toFixed(2);
       else if (campo.value.trim() !== '') campo.value = '';
-      if (linea) campo.placeholder = nueva === 'BS' && tasa ? textoPrecioCampo(Math.round(convertirABs(linea.producto.precio_venta, tasa) * 100) / 100) : linea.producto.precio_venta.toFixed(2);
+      if (linea && campo.dataset.localDe) campo.placeholder = nueva === 'BS' && tasa
+        ? textoPrecioCampo(bsFijoDe(linea.producto) ?? Math.round(convertirABs(linea.producto.precio_venta, tasa) * 100) / 100)
+        : linea.producto.precio_venta.toFixed(2);
     }
     monedaPrecio = nueva;
     pintarMonedaPrecio();
@@ -1833,34 +2110,45 @@ import { alCambiarDatos } from '../lib/realtime';
   botonMonUsd.addEventListener('click', () => cambiarMonedaPrecio('USD'));
   botonMonBs.addEventListener('click', () => cambiarMonedaPrecio('BS'));
 
-  /**
-   * Según lo escrito: la comisión del promotor (precios mayores), el descuento (precios menores) y quién puede autorizar.
-   * Un precio menor al del catálogo solo lo autoriza un gerente o un administrador; uno mayor, también el encargado.
-   */
   function textoComision() {
     const cambios = preciosEscritos();
-    const comision = cambios.reduce((suma, { linea, precio }) => suma + Math.max(0, precio - linea.producto.precio_venta) * linea.cantidad, 0);
-    const descuento = cambios.reduce((suma, { linea, precio }) => suma + Math.max(0, linea.producto.precio_venta - precio) * linea.cantidad, 0);
-    const partes: string[] = [];
-    if (modoPrecio === 'divisas') {
-      const total = cambios.reduce((suma, { linea }) => suma + (comisionEscrita(linea.producto.id) ?? 0) * linea.cantidad, 0);
-      if (descuento > 0) partes.push(`El cliente se ahorra ${formatearMoneda(descuento)} por pagar en divisas.`);
-      if (total > 0) partes.push(`La tienda le da ${formatearMoneda(total)} al promotor.`);
-      if (comision > 0) partes.push('En divisas el precio debe ser menor al del catálogo.');
-      partes.push('Solo se puede cobrar con efectivo $ o Binance.');
-    } else if (modoPrecio === 'local') {
-      if (comision > 0) partes.push(`El precio sube ${formatearMoneda(comision)} para la tienda (sin comisión de promotor).`);
-      if (descuento > 0) partes.push(`Descuento de ${formatearMoneda(descuento)}: pide la contraseña de un gerente o un administrador.`);
-    } else {
-      if (comision > 0) partes.push(`La tienda le paga ${formatearMoneda(comision)} de comisión al promotor.`);
-      if (descuento > 0) partes.push('En el precio de promotor el precio no puede ser menor al del catálogo: para un descuento elige «Precio del local».');
+    const puedeGuardar = puedeGuardarCatalogo();
+    const opcionCatalogo = document.getElementById('pos-precio-catalogo-opcion')!;
+    opcionCatalogo.classList.toggle('hidden', !puedeGuardar);
+    opcionCatalogo.classList.toggle('flex', puedeGuardar);
+    document.getElementById('pos-precio-catalogo-ayuda')!.classList.toggle('hidden', modoPrecio !== 'promotor');
+    if (!botonAutorizar.disabled) botonAutorizar.textContent = puedeGuardar && precioPermanente.checked
+      ? (modoPrecio === 'promotor' ? 'Guardar y aplicar' : 'Guardar en el catálogo')
+      : 'Aplicar precio';
+
+    const esPromotor = modoPrecio === 'promotor';
+    repartoPrecio.classList.toggle('hidden', !esPromotor);
+    repartoPrecio.classList.toggle('grid', esPromotor);
+    if (esPromotor) {
+      const porProducto = new Map(cambios.map(cambio => [cambio.linea.producto.id, cambio]));
+      const totales = carrito.reduce((total, linea) => {
+        const precio = porProducto.get(linea.producto.id);
+        const catalogo = linea.producto.precio_venta;
+        total.cobrado += (precio?.cobrado ?? catalogo) * linea.cantidad;
+        total.local += (precio?.local ?? catalogo) * linea.cantidad;
+        total.comision += (precio?.comision ?? 0) * linea.cantidad;
+        return total;
+      }, { cobrado: 0, local: 0, comision: 0 });
+      for (const [concepto, monto] of Object.entries(totales)) {
+        repartoPrecio.querySelector<HTMLElement>(`[data-reparto="${concepto}"]`)!.textContent = formatearMoneda(monto);
+      }
     }
-    document.getElementById('pos-precio-comision')!.textContent = partes.length > 0 ? partes.join(' ') : 'Escribe un precio distinto al del catálogo en alguno de los productos.';
-    // El promotor solo existe en el precio de promotor (el precio del local no lleva promotor ni comisión)
-    document.getElementById('pos-promotor-bloque')!.classList.toggle('hidden', modoPrecio === 'local');
-    for (const campo of camposPrecio()) campo.closest('li')?.querySelector('[data-comision-de]')?.closest('label')?.classList.toggle('hidden', modoPrecio !== 'divisas');
-    // Un precio más caro (de promotor o del local) no pide contraseña; solo un descuento (que se hace en «Precio del local»)
-    document.getElementById('pos-precio-clave-bloque')!.classList.toggle('hidden', modoPrecio !== 'local' || descuento <= 0);
+
+    const hayDescuento = cambios.some(c => c.descuento);
+    const aviso = document.getElementById('pos-precio-comision')!;
+    const comisionDivisas = modoPrecio === 'divisas' ? cambios.reduce((suma, { linea }) =>
+      suma + (comisionEscrita(linea.producto.id) ?? 0) * linea.cantidad, 0) : 0;
+    aviso.textContent = modoPrecio === 'divisas'
+      ? `Cobro con efectivo $ o Binance.${comisionDivisas > 0 ? ` Comisión total: ${formatearMoneda(comisionDivisas)}.` : ''}`
+      : '';
+    aviso.classList.toggle('hidden', !aviso.textContent);
+    const requiereClave = modoPrecio !== 'divisas' && hayDescuento && !puedeDescontarSinClave;
+    document.getElementById('pos-precio-clave-bloque')!.classList.toggle('hidden', !requiereClave);
     document.getElementById('pos-precio-clave-titulo')!.textContent = 'Contraseña de un gerente o administrador';
     pintarEquivalentesPrecio();
   }
@@ -1870,8 +2158,7 @@ import { alCambiarDatos } from '../lib/realtime';
     errorPrecio.classList.remove('hidden');
   }
 
-  /** Vuelve a pintar el resumen del cobro (líneas, total, equivalente en Bs. y pagos) cuando cambia algún precio. */
-  /** Control de piezas defectuosas de una línea por cantidad (solo encargado, gerente y administrador), dentro del paso de Cobro. */
+  /** Control de piezas defectuosas de una línea por cantidad, dentro del paso de Cobro. */
   function htmlDanadosCobro(linea: LineaCarrito): string {
     if (!puedeMarcarDanados || !esPorCantidad(linea.producto)) return '';
     const id = escaparHtml(linea.producto.id);
@@ -1922,6 +2209,7 @@ import { alCambiarDatos } from '../lib/realtime';
   /** Total grande, la otra moneda pequeña y el texto del botón principal (que dice cuánto se cobra) */
   function pintarTotalesCobro() {
     const { principal, otro, tasa } = textosCobro();
+    document.getElementById('pos-confirmar-total-titulo')!.textContent = esCashea() ? 'Total de la venta' : 'Total a cobrar';
     document.getElementById('pos-confirmar-total')!.textContent = principal;
     document.getElementById('pos-confirmar-total-bs')!.textContent = otro ? `≈ ${otro}${tasa ? ` · tasa ${tasa}` : ''}` : '';
     pintarBotonPrincipal();
@@ -1931,9 +2219,7 @@ import { alCambiarDatos } from '../lib/realtime';
   const danadosAbiertos = new Set<string>();
 
   function pintarResumenConfirmar() {
-    const total = totalDelCarrito();
-    formPagos.establecerTotal(total, totalBsExactoDelCarrito());
-    pintarTotalesCobro();
+    pintarFormaDeCobro();
     const tasaDia = tasaActual.get();
     const enBs = textosCobro().principal.startsWith('Bs');
     const etiqueta = (clase: string, texto: string) => `<span class="ml-1 text-[11px] font-medium ${clase}">(${texto})</span>`;
@@ -1949,7 +2235,7 @@ import { alCambiarDatos } from '../lib/realtime';
               ? etiqueta(neutro, 'precio en divisas')
             : linea.precioPromotor < linea.producto.precio_venta
               ? etiqueta(neutro, 'con descuento')
-              : autorizacionPrecio?.modo === 'local'
+              : autorizacionPrecio?.modo === 'local' || (autorizacionPrecio?.modo === 'mixto' && linea.precioPromotor === linea.precioLocal)
                 ? etiqueta(neutro, 'precio del local')
                 : etiqueta(neutro, 'precio de promotor');
         return `
@@ -1961,49 +2247,71 @@ import { alCambiarDatos } from '../lib/realtime';
       .join('');
   }
 
-  async function abrirPrecioPromotor(modo: ModoPrecio, productoDestacado?: string) {
-    if (carrito.length === 0) return;
+  function pintarPrecioCatalogo(productoDestacado?: string) {
+    const linea = carrito.find(l => l.producto.id === productoDestacado) ?? (carrito.length === 1 ? carrito[0] : undefined);
+    const producto = document.getElementById('pos-precio-producto')!;
+    producto.textContent = linea ? `${linea.cantidad} × ${linea.producto.nombre}` : `${carrito.length} productos`;
+    tituloPrecio.textContent = linea ? 'Precio de catálogo' : 'Total de catálogo';
+    if (linea) {
+      const precio = precioEnLinea(linea.producto.precio_venta, bsFijoDe(linea.producto));
+      montoCatalogo.textContent = linea.cantidad > 1 ? precio + ' c/u' : precio;
+      return;
+    }
+
+    const tasa = tasaActual.get();
+    const totalUsd = carrito.reduce((total, l) => total + l.producto.precio_venta * l.cantidad, 0);
+    const totalBs = tasa || carrito.every(l => bsFijoDe(l.producto) !== null)
+      ? carrito.reduce((total, l) => total + (bsFijoDe(l.producto) ?? convertirABs(l.producto.precio_venta, tasa!)) * l.cantidad, 0)
+      : null;
+    montoCatalogo.textContent = precioEnLinea(totalUsd, totalBs);
+  }
+
+  function abrirDialogoPrecio(productoDestacado?: string) {
     limpiarError();
-    modoPrecio = modo;
-    document.getElementById('pos-precio-titulo')!.textContent = modo === 'local' ? 'Precio del local' : modo === 'divisas' ? 'Precio en divisas' : 'Precio de promotor';
-    // Los precios y el promotor ya autorizados solo se muestran si se vuelve a abrir el MISMO modo
-    const mismoModo = !autorizacionPrecio || autorizacionPrecio.modo === modo;
-    // Si los precios ya autorizados se escribieron en bolívares, se vuelve a abrir en Bs (con los mismos Bs exactos)
-    const conPrecio = carrito.filter((l) => l.precioPromotor !== undefined);
+    const modo = autorizacionPrecio?.modo;
+    guardarCatalogoPorModo.local = true;
+    guardarCatalogoPorModo.promotor = false;
+    pintarPrecioCatalogo(productoDestacado);
+    const conPrecio = carrito.filter(l => l.precioPromotor !== undefined);
     const tasaHoy = tasaActual.get();
-    monedaPrecio = !!tasaHoy && mismoModo && conPrecio.length > 0 && conPrecio.every((l) => l.precioBs !== undefined) ? 'BS' : 'USD';
-    pintarMonedaPrecio();
-    listaPrecio.innerHTML = carrito
-      .map(
-        (l) => `<li>
-          <label class="block">
-            <span class="block break-words text-sm font-medium text-slate-800 dark:text-slate-100">${l.cantidad} × ${escaparHtml(l.producto.nombre)}</span>
-            <span class="text-xs text-slate-500 dark:text-slate-400">Catálogo: ${precioEnLinea(l.producto.precio_venta, bsFijoDe(l.producto))} c/u</span>
-            <input data-precio-de="${escaparHtml(l.producto.id)}" type="text" inputmode="decimal" placeholder="${monedaPrecio === 'BS' && tasaHoy ? textoPrecioCampo(Math.round(convertirABs(l.producto.precio_venta, tasaHoy) * 100) / 100) : l.producto.precio_venta.toFixed(2)}" value="${mismoModo && l.precioPromotor !== undefined ? (monedaPrecio === 'BS' ? textoPrecioCampo(l.precioBs!) : l.precioPromotor.toFixed(2)) : ''}" aria-label="Precio al que paga el cliente por cada uno" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-base tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
-            <span data-equiv-de="${escaparHtml(l.producto.id)}" class="mt-1 block text-[11px] tabular-nums text-slate-500 dark:text-slate-400"></span>
-          </label>
-          ${modo === 'divisas' ? `<label class="mt-2 block"><span class="text-xs font-medium text-slate-600 dark:text-slate-300">Para el promotor, por cada unidad ($)</span>
-            <input data-comision-de="${escaparHtml(l.producto.id)}" type="text" inputmode="decimal" placeholder="0.00" value="${mismoModo && l.comisionDivisas !== undefined ? l.comisionDivisas.toFixed(2) : ''}" aria-label="Cuánto se le da al promotor por cada unidad, en dólares" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-base tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white" /></label>` : ''}
-        </li>`
-      )
-      .join('');
-    campoClaveSupervisor.value = '';
-    errorPrecio.classList.add('hidden');
-    // Un solo promotor por venta: si ya se anotó, sus datos quedan para corregirlos
-    const previo = mismoModo ? (promotorVenta?.datos ?? promotorInstalacion ?? undefined) : undefined;
+    monedaPrecio = modo !== 'divisas' && !!tasaHoy && conPrecio.length > 0 && conPrecio.every(l => l.precioBs !== undefined) ? 'BS' : 'USD';
+    const clase = 'mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-base tabular-nums text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white';
+    const valor = (usd?: number, bs?: number) => usd === undefined ? ''
+      : monedaPrecio === 'BS' && tasaHoy ? textoPrecioCampo(bs ?? Math.round(convertirABs(usd, tasaHoy) * 100) / 100) : usd.toFixed(2);
+    listaPrecio.innerHTML = carrito.map(l => {
+      const id = escaparHtml(l.producto.id);
+      const base = modo === 'local' ? l.precioPromotor : l.precioLocal;
+      const local = base !== l.producto.precio_venta ? base : undefined;
+      const promotor = modo === 'mixto' && l.precioPromotor !== undefined && l.precioPromotor > (base ?? l.producto.precio_venta)
+        ? l.precioPromotor : undefined;
+      const campo = (etiqueta: string, atributo: string, valorActual: string, visibleEn: string, referencia = '') => `<label data-campo-precio="${visibleEn}" class="block text-sm font-medium">
+        ${etiqueta}<input ${atributo}="${id}" type="text" inputmode="decimal" placeholder="${escaparHtml(referencia)}" value="${escaparHtml(valorActual)}" class="${clase}" />
+        <span data-equiv class="mt-1 block text-[11px] text-slate-500 empty:hidden"></span></label>`;
+      return `<li class="space-y-2 ${carrito.length > 1 ? 'rounded-lg border border-slate-200 p-3 dark:border-slate-700' : ''}">
+        ${carrito.length > 1 ? `<div><p class="break-words text-sm font-semibold">${l.cantidad} × ${escaparHtml(l.producto.nombre)}</p>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Catálogo · ${precioEnLinea(l.producto.precio_venta, bsFijoDe(l.producto))} c/u</p></div>` : ''}
+        ${campo('Precio del local', 'data-local-de', valor(local, modo === 'local' ? l.precioBs : l.precioLocalBs), 'local promotor', valor(l.producto.precio_venta, bsFijoDe(l.producto) ?? undefined))}
+        ${campo('Precio promotor', 'data-precio-de', valor(promotor, l.precioBs), 'promotor')}
+        ${campo('Precio en dólares', 'data-divisa-de', modo === 'divisas' ? l.precioPromotor?.toFixed(2) ?? '' : '', 'divisas')}
+        ${campo('Comisión por unidad ($)', 'data-comision-de', l.comisionDivisas?.toFixed(2) ?? '', 'divisas')}
+      </li>`;
+    }).join('');
+
+    // Un solo promotor por venta: sus datos se conservan al pasar entre pestañas.
+    const previo = promotorVenta?.datos ?? promotorInstalacion ?? undefined;
     const cedulaPrevia = (previo?.cedula ?? '').toUpperCase().match(/^([VE])-?(\d+)$/);
     promotorNac.value = cedulaPrevia?.[1] ?? 'V';
     promotorCedula.value = cedulaPrevia?.[2] ?? '';
     promotorNombre.value = unirNombre(previo?.nombre, previo?.apellido);
     promotorTelefono.value = previo?.telefono ?? '';
     promotorBanco.value = previo?.banco ?? '';
+    promotorElegir.textContent = promotorNombre.value || 'Elegir promotor';
     promotorRegistrado.classList.add('hidden');
+    datosNuevaPersona.open = false;
     selectorPromotor.cerrar();
     botonAutorizar.disabled = false;
-    textoComision();
-    dialogoPrecio.showModal();
-    const destacado = productoDestacado ? camposPrecio().find((c) => c.dataset.precioDe === productoDestacado) : undefined;
-    (destacado ?? camposPrecio()[0])?.focus();
+    seleccionarModoPrecio(modo === 'mixto' ? 'promotor' : modo ?? 'local');
+    if (!dialogoPrecio.open) dialogoPrecio.showModal();
   }
 
   /** Datos que se anotaron del promotor (todo opcional); null y un mensaje si algo está mal escrito. */
@@ -2047,14 +2355,14 @@ import { alCambiarDatos } from '../lib/realtime';
     window.clearTimeout(esperaPromotor);
     esperaPromotor = window.setTimeout(() => void completarPromotorRegistrado(), 350);
   };
-  // Lista de promotores registrados en este local: al elegir uno se llenan sus datos
+  // Directorio compartido: al elegir un promotor se llenan sus datos
   const selectorPromotor = montarSelectorPromotor({
-    boton: document.getElementById('pos-promotor-lista-abrir')!,
+    boton: promotorElegir,
     panel: document.getElementById('pos-promotor-lista')!,
     buscador: document.getElementById('pos-promotor-lista-buscar') as HTMLInputElement,
     lista: document.getElementById('pos-promotor-lista-items')!,
     vacio: document.getElementById('pos-promotor-lista-vacio')!,
-    cargar: () => inventoryService.listarPromotoresDelLocal(),
+    cargar: () => inventoryService.listarPromotoresParaVenta(),
     alElegir: (p) => {
       const c = partirCedula(p.cedula);
       promotorNac.value = c.nac;
@@ -2062,8 +2370,9 @@ import { alCambiarDatos } from '../lib/realtime';
       promotorNombre.value = unirNombre(p.nombre, p.apellido);
       promotorTelefono.value = p.telefono ?? '';
       promotorBanco.value = p.banco ?? '';
-      promotorRegistrado.textContent = `Promotor registrado: ${`${p.nombre} ${p.apellido}`.trim()}. Se completaron sus datos.`;
-      promotorRegistrado.classList.remove('hidden');
+      promotorElegir.textContent = promotorNombre.value;
+      promotorRegistrado.classList.add('hidden');
+      datosNuevaPersona.open = false;
     },
   });
   promotorNac.addEventListener('change', programarBusquedaPromotor);
@@ -2072,84 +2381,129 @@ import { alCambiarDatos } from '../lib/realtime';
     programarBusquedaPromotor();
   });
   listaPrecio.addEventListener('input', textoComision);
+  precioPermanente.addEventListener('change', () => {
+    if (modoPrecio !== 'divisas') guardarCatalogoPorModo[modoPrecio] = precioPermanente.checked;
+    textoComision();
+  });
   // Las comisiones por unidad solo aceptan números con coma o punto
   listaPrecio.addEventListener('input', (e) => {
     const c = e.target as HTMLInputElement;
     if (c.dataset.comisionDe) c.value = c.value.replace(/[^\d.,]/g, '');
   });
   document.getElementById('pos-precio-cancelar')!.addEventListener('click', cerrarPrecioPromotor);
+  document.getElementById('pos-precio-cerrar')!.addEventListener('click', cerrarPrecioPromotor);
   dialogoPrecio.addEventListener('close', () => (campoClaveSupervisor.value = ''));
   document.getElementById('pos-confirmar-total-btn')!.addEventListener('click', () => elegirModoPrecio());
 
+  async function guardarPreciosLocales(precios: { id: string; precio: number }[]) {
+    const guardados = await inventoryService.guardarPreciosDeCaja(monedaPrecio, precios);
+    const porId = new Map(guardados.map((p) => [p.id, p]));
+    for (const producto of productos) Object.assign(producto, porId.get(producto.id));
+    for (const linea of carrito) Object.assign(linea.producto, porId.get(linea.producto.id));
+    renderResultados(buscador.value);
+  }
+
   formPrecio.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (botonAutorizar.disabled) return;
     for (const campo of camposPrecio()) {
-      const linea = carrito.find((l) => l.producto.id === campo.dataset.precioDe);
-      if (!linea || campo.value.trim() === '') continue;
-      if (!leerCampoPrecio(campo)) return errorDePrecio(`El precio de «${linea.producto.nombre}» no es válido.`);
+      if (!campo.value.trim() || leerCampoPrecio(campo)) continue;
+      const linea = carrito.find((l) => l.producto.id === idCampoPrecio(campo));
+      return errorDePrecio(`Revisa el precio de «${linea?.producto.nombre ?? 'este producto'}».`);
     }
-    const cambios = preciosEscritos();
-    const hayDescuento = cambios.some(({ linea, precio }) => precio < linea.producto.precio_venta);
-    const hayAumento = cambios.some(({ linea, precio }) => precio > linea.producto.precio_venta);
-
-    // Todos los precios iguales al catálogo: todo vuelve al precio normal (no hace falta contraseña para volver al precio de lista)
-    if (cambios.length === 0) {
-      if (!carrito.some((l) => l.precioPromotor !== undefined)) return errorDePrecio('Escribe un precio distinto al del catálogo en alguno de los productos.');
-      for (const l of carrito) {
-        delete l.precioPromotor;
-        delete l.precioBs;
-        delete l.listaAutorizada;
-        delete l.comisionDivisas;
+    const escritos = preciosEscritos();
+    let conPromotor = false;
+    if (modoPrecio === 'promotor') {
+      for (const c of escritos) {
+        if (c.tienePromotor && c.cobrado <= c.local) return errorDePrecio(`El precio del promotor debe ser mayor al del local en «${c.linea.producto.nombre}».`);
       }
-      promotorVenta = null;
-      autorizacionPrecio = null;
-      cerrarPrecioPromotor();
-      renderCarrito();
-      pintarResumenConfirmar();
+      conPromotor = escritos.some(c => c.tienePromotor);
+      if (!conPromotor) return errorDePrecio('Escribe el precio promotor de al menos un producto.');
+    }
+    const permanente = puedeGuardarCatalogo() && precioPermanente.checked;
+    const nuevos = permanente ? escritos.flatMap(({ linea, tieneLocal, local, localBs }) => {
+      if (!tieneLocal) return [];
+      const p = linea.producto;
+      if (monedaPrecio === 'BS' && localBs !== null && (p.moneda_precio !== 'BS' || p.precio_bs !== localBs)) return [{ id: p.id, precio: localBs }];
+      if (monedaPrecio === 'USD' && (p.moneda_precio === 'BS' || Math.abs(p.precio_venta - local) > 0.005)) return [{ id: p.id, precio: local }];
+      return [];
+    }) : [];
+    if (permanente && modoPrecio === 'local') {
+      if (!nuevos.length) return errorDePrecio('Escribe un precio del local distinto al del catálogo.');
+      errorPrecio.classList.add('hidden');
+      botonAutorizar.disabled = true;
+      botonAutorizar.textContent = 'Guardando…';
+      try {
+        await guardarPreciosLocales(nuevos);
+        for (const l of carrito) limpiarPrecioTemporal(l);
+        promotorVenta = null;
+        autorizacionPrecio = null;
+        cerrarPrecioPromotor();
+        renderCarrito();
+        pintarResumenConfirmar();
+      } catch (err) {
+        errorDePrecio(err instanceof Error ? err.message : 'No se pudo guardar el precio del catálogo.');
+      } finally {
+        botonAutorizar.disabled = false;
+        textoComision();
+      }
       return;
     }
-
-    if (modoPrecio === 'promotor' && hayDescuento) return errorDePrecio('En el precio de promotor el precio no puede ser menor al del catálogo. Para un descuento elige «Precio del local».');
-    if (modoPrecio === 'divisas') {
-      if (hayAumento) return errorDePrecio('En divisas el precio debe ser menor al del catálogo.');
-      for (const { linea, precio } of cambios) {
-        const c = comisionEscrita(linea.producto.id);
-        if (c === null) return errorDePrecio(`Escribe cuánto se le da al promotor por cada unidad de «${linea.producto.nombre}».`);
-        if (c > precio + 0.005) return errorDePrecio(`La comisión de «${linea.producto.nombre}» no puede ser mayor que su precio.`);
+    const cambios = escritos.filter((c) =>
+      Math.abs(c.cobrado - c.linea.producto.precio_venta) > 0.005 || Math.abs(c.local - c.linea.producto.precio_venta) > 0.005
+    );
+    if (!cambios.length) {
+      if (!carrito.some((l) => l.precioPromotor !== undefined)) return errorDePrecio('Escribe un precio distinto al del catálogo.');
+      for (const l of [...carrito]) quitarPrecioPromotor(l.producto.id);
+      cerrarPrecioPromotor();
+      return;
+    }
+    const divisas = modoPrecio === 'divisas';
+    if (divisas) {
+      for (const c of cambios) {
+        if (!c.descuento) return errorDePrecio('En divisas el precio debe ser menor al del catálogo.');
+        const comision = comisionEscrita(c.linea.producto.id);
+        if (comision === null || comision > c.cobrado) return errorDePrecio(`Revisa la comisión por unidad de «${c.linea.producto.nombre}».`);
       }
     }
-    // El promotor solo existe en el precio de promotor (con un precio mayor) y en el de divisas; el precio del local no lleva promotor
-    const promotor: { datos: DatosPromotor } | { error: string } = (modoPrecio === 'promotor' && hayAumento) || modoPrecio === 'divisas' ? leerPromotor() : { datos: { cedula: null, nombre: '', apellido: '', telefono: '' } };
+    const promotor = conPromotor || divisas ? leerPromotor() : { datos: { cedula: null, nombre: '', apellido: '', telefono: '' } };
     if ('error' in promotor) return errorDePrecio(promotor.error);
-    // Solo un descuento pide contraseña (un precio más caro, de promotor o del local, no)
-    const pideClave = modoPrecio === 'local' && hayDescuento;
+    if (conPromotor && (!promotor.datos.cedula || !promotor.datos.nombre)) {
+      return errorDePrecio('Elige un promotor registrado o completa su nombre y cédula.');
+    }
+    const pideClave = !divisas && !puedeDescontarSinClave && cambios.some((c) => c.descuento);
     if (pideClave && !campoClaveSupervisor.value) return errorDePrecio('Escribe la contraseña de un gerente o administrador.');
-
+    const modo: ModoPrecio = divisas ? 'divisas' : conPromotor ? 'mixto' : 'local';
     errorPrecio.classList.add('hidden');
     botonAutorizar.disabled = true;
-    botonAutorizar.textContent = 'Verificando...';
+    botonAutorizar.textContent = 'Aplicando…';
     try {
       const aut = await inventoryService.autorizarPrecioVenta({
         clave: pideClave ? campoClaveSupervisor.value : undefined,
         promotor: promotor.datos,
-        modo: modoPrecio,
-        lineas: cambios.map(({ linea, precio }) => ({ producto_id: linea.producto.id, precio, ...(modoPrecio === 'divisas' ? { comision: comisionEscrita(linea.producto.id) ?? 0 } : {}) })),
+        modo,
+        lineas: cambios.map(({ linea, cobrado, local }) => ({
+          producto_id: linea.producto.id, precio: cobrado,
+          ...(modo === 'mixto' ? { precioLocal: local } : {}),
+          ...(divisas ? { comision: comisionEscrita(linea.producto.id) ?? 0 } : {}),
+        })),
       });
+      if (nuevos.length) await guardarPreciosLocales(nuevos);
       for (const l of carrito) {
-        delete l.precioPromotor;
-        delete l.precioBs;
-        delete l.listaAutorizada;
-        delete l.comisionDivisas;
+        limpiarPrecioTemporal(l);
       }
-      for (const { linea, precio, bs } of cambios) {
-        linea.precioPromotor = precio;
-        if (bs !== null) linea.precioBs = bs;
-        linea.listaAutorizada = linea.producto.precio_venta;
-        if (modoPrecio === 'divisas') linea.comisionDivisas = comisionEscrita(linea.producto.id) ?? 0;
+      for (const c of cambios) {
+        c.linea.precioPromotor = c.cobrado;
+        if (c.bs !== null) c.linea.precioBs = c.bs;
+        c.linea.listaAutorizada = c.linea.producto.precio_venta;
+        if (modo === 'mixto') {
+          c.linea.precioLocal = c.local;
+          if (c.localBs !== null) c.linea.precioLocalBs = c.localBs;
+        }
+        if (divisas) c.linea.comisionDivisas = comisionEscrita(c.linea.producto.id) ?? 0;
       }
       promotorVenta = { datos: promotor.datos, nombre: aut.promotor };
       autorizacionPrecio = aut;
-      // Si el mismo promotor instala, sus datos se conservan aunque después se quite el precio de promotor
       if (carrito.some((l) => l.instalacion?.por === 'PROMOTOR') && (promotor.datos.cedula || promotor.datos.nombre)) promotorInstalacion = promotor.datos;
       cerrarPrecioPromotor();
       renderCarrito();
@@ -2157,20 +2511,26 @@ import { alCambiarDatos } from '../lib/realtime';
     } catch (err) {
       campoClaveSupervisor.value = '';
       errorDePrecio(err instanceof Error ? err.message : 'No se pudo autorizar el precio.');
-      campoClaveSupervisor.focus();
+      if (pideClave) campoClaveSupervisor.focus();
     } finally {
       botonAutorizar.disabled = false;
-      botonAutorizar.textContent = 'Autorizar';
+      textoComision();
     }
   });
+
+  function limpiarPrecioTemporal(linea: LineaCarrito) {
+    delete linea.precioPromotor;
+    delete linea.precioBs;
+    delete linea.precioLocal;
+    delete linea.precioLocalBs;
+    delete linea.listaAutorizada;
+    delete linea.comisionDivisas;
+  }
 
   function quitarPrecioPromotor(productoId: string) {
     const linea = carrito.find((l) => l.producto.id === productoId);
     if (!linea) return;
-    delete linea.precioPromotor;
-    delete linea.precioBs;
-    delete linea.listaAutorizada;
-    delete linea.comisionDivisas;
+    limpiarPrecioTemporal(linea);
     if (!carrito.some((l) => l.precioPromotor !== undefined)) {
       promotorVenta = null;
       autorizacionPrecio = null;
@@ -2186,6 +2546,8 @@ import { alCambiarDatos } from '../lib/realtime';
     for (const l of carrito) {
       delete l.precioPromotor;
       delete l.precioBs;
+      delete l.precioLocal;
+      delete l.precioLocalBs;
       delete l.listaAutorizada;
       delete l.comisionDivisas;
     }
@@ -2200,9 +2562,58 @@ import { alCambiarDatos } from '../lib/realtime';
     pausaBusqueda = setTimeout(() => renderResultados(buscador.value), 120);
   });
 
+  async function elegirOrigenCantidad(resultado: ProductoCantidadCashea) {
+    const anterior = carrito.find((linea) => linea.producto.id === resultado.producto.id);
+    if (anterior) {
+      const origen = anterior.origenCantidad?.local_id ?? localActivoId;
+      const local = resultado.locales.find((opcion) => opcion.id === origen);
+      if (!local) mostrarError(`No quedan unidades de «${resultado.producto.nombre}» en el local elegido.`);
+      return local;
+    }
+    if (resultado.locales.length === 1) return resultado.locales[0];
+    const dialogo = document.getElementById('pos-cashea-origen') as HTMLDialogElement;
+    if (dialogo.open) return;
+    const selector = document.getElementById('pos-cashea-origen-local') as HTMLSelectElement;
+    document.getElementById('pos-cashea-origen-producto')!.textContent = resultado.producto.nombre;
+    const sinElegir = new Option('Selecciona un local', '', true, true);
+    sinElegir.disabled = true;
+    selector.replaceChildren(sinElegir, ...resultado.locales.map((local) => new Option(`${local.nombre} · ${local.stock} u.`, local.id)));
+    dialogo.returnValue = '';
+    await new Promise<void>(resolver => {
+      dialogo.addEventListener('close', () => resolver(), { once: true });
+      dialogo.showModal();
+    });
+    if (dialogo.returnValue === 'agregar') return resultado.locales.find((local) => local.id === selector.value);
+  }
+
   /** Busca un código de barras exacto (tecleado + Enter, lector físico USB, o cámara) y lo agrega al carrito. */
   async function buscarYAgregarPorCodigo(codigo: string) {
     const coincidenciaLocal = productos.find((p) => p.codigo_barras === codigo || (p.referencia ?? '') === normalizarReferencia(codigo));
+    if (permiteCasheaEntreLocales() && (!coincidenciaLocal || esPorCantidad(coincidenciaLocal))) {
+      try {
+        const resultado = await inventoryService.buscarProductoCantidadCashea(codigo);
+        if (resultado) {
+          if (resultado.locales.length === 0) {
+            mostrarError(`«${resultado.producto.nombre}» está agotado en los locales con Cashea.`);
+            return;
+          }
+          const local = await elegirOrigenCantidad(resultado);
+          if (!local || !permiteCasheaEntreLocales()) return;
+          const esLocalCaja = local.id === localActivoId;
+          agregarAlCarrito(resultado.producto.id, {
+            producto: { ...resultado.producto, stock_actual: esLocalCaja ? local.stock - reservadoDe(resultado.producto.id) : local.stock,
+              stock_minimo: 0, precio_compra: 0, modelos_compatibles: [] },
+            origen: esLocalCaja ? undefined : { local_id: local.id, local_nombre: local.nombre },
+          });
+          buscador.value = '';
+          renderResultados('');
+          return;
+        }
+      } catch (err) {
+        mostrarError(err instanceof Error ? err.message : 'No se pudo consultar el producto para Cashea.');
+        return;
+      }
+    }
     if (!coincidenciaLocal) {
       mostrarError(`No se encontró ningún producto con el código "${codigo}".`);
       return;
@@ -2235,16 +2646,18 @@ import { alCambiarDatos } from '../lib/realtime';
 
     let unidad: UnidadProducto | null;
     try {
-      unidad = await inventoryService.obtenerUnidadPorCodigo(codigo);
-    } catch {
-      mostrarError('No se pudo consultar ese código (¿sin conexión?). Busca el producto por nombre o modelo.');
-      alertarUnidad({ titulo: 'No se pudo consultar el código', detalle: 'Revisa la conexión o busca el producto por nombre o modelo.' });
+      unidad = await inventoryService.obtenerUnidadParaPos(codigo, permiteCasheaEntreLocales());
+    } catch (err) {
+      const detalle = err instanceof Error ? err.message : 'Revisa la conexión o busca el producto por nombre o modelo.';
+      mostrarError(detalle);
+      const otroLocal = err instanceof Error && 'codigo' in err && err.codigo === 'unidad_otro_local';
+      alertarUnidad({ titulo: otroLocal ? 'Esa pieza es de otro local' : 'No se pudo agregar la pieza', detalle });
       return false;
     }
     if (!unidad) {
       // Un código de fábrica puede parecerse al de una unidad (letras y números): si es de un producto, se agrega por el producto
       const crudo = codigoCrudo.trim();
-      if (productos.some((p) => p.codigo_barras === crudo || (p.referencia ?? '') === normalizarReferencia(crudo))) {
+      if (permiteCasheaEntreLocales() || productos.some((p) => p.codigo_barras === crudo || (p.referencia ?? '') === normalizarReferencia(crudo))) {
         const antes = carrito.reduce((suma, l) => suma + l.cantidad, 0);
         await buscarYAgregarPorCodigo(crudo);
         return carrito.reduce((suma, l) => suma + l.cantidad, 0) > antes;
@@ -2254,18 +2667,23 @@ import { alCambiarDatos } from '../lib/realtime';
       alertarUnidad(alerta);
       return false;
     }
-    const noVendible = alertaUnidadNoVendible(unidad, codigo, localActivoId);
+    const origen = permiteCasheaEntreLocales() && unidad.producto_cashea && unidad.local_id !== localActivoId
+      ? { local_id: unidad.local_id, local_nombre: unidad.local_nombre } : undefined;
+    const noVendible = alertaUnidadNoVendible(unidad, codigo, origen?.local_id ?? localActivoId);
     if (noVendible) {
       mostrarError(noVendible.detalle);
       alertarUnidad(noVendible);
       return false;
     }
-    const producto = productos.find((p) => p.id === unidad!.producto_id);
+    const datosPieza = origen ? unidad.producto_cashea : undefined;
+    const producto = productos.find((p) => p.id === unidad!.producto_id)
+      ?? (datosPieza ? { ...datosPieza, stock_actual: 0, stock_minimo: 0, precio_compra: 0, modelos_compatibles: [] } : undefined);
     if (!producto) {
       mostrarError('Esa unidad pertenece a un producto que este local no maneja.');
       alertarUnidad({ titulo: 'Producto no disponible aquí', detalle: 'Esa unidad pertenece a un producto que este local no maneja.' });
       return false;
     }
+    if (unidad) actualizarPrecioAlEscanear(unidad, producto);
     if (carrito.some((l) => l.unidades.includes(codigo))) {
       alertarUnidad({ titulo: 'Esa pieza ya está en el carrito', detalle: `La pieza ${codigo} ya la agregaste a esta venta.` });
       return false;
@@ -2276,7 +2694,7 @@ import { alCambiarDatos } from '../lib/realtime';
       alertarUnidad({ titulo: 'Producto sin precio', detalle: aviso });
       return false;
     }
-    return agregarUnidad(producto, codigo);
+    return agregarUnidad(producto, codigo, origen);
   }
 
   /**
@@ -2320,172 +2738,90 @@ import { alCambiarDatos } from '../lib/realtime';
     void agregarPorCodigo(e.detail.codigo);
   }) as EventListener);
 
-  // --- Seleccionar código: producto → unidades disponibles ------------------------------------------------
-  const dialogoSelector = document.getElementById('pos-selector') as HTMLDialogElement;
-  const selBuscar = document.getElementById('pos-selector-buscar') as HTMLInputElement;
-  const selLista = document.getElementById('pos-selector-lista') as HTMLUListElement;
-  const selAyuda = document.getElementById('pos-selector-ayuda') as HTMLParagraphElement;
-  const selVolver = document.getElementById('pos-selector-volver') as HTMLButtonElement;
-  const selClaveBloque = document.getElementById('pos-selector-clave-bloque') as HTMLDivElement;
-  const selClave = document.getElementById('pos-selector-clave') as HTMLInputElement;
-  const selAutorizado = document.getElementById('pos-selector-autorizado') as HTMLParagraphElement;
-  const selError = document.getElementById('pos-selector-error') as HTMLParagraphElement;
-  let selProducto: ProductoConRelaciones | null = null;
-  let selUnidades: UnidadProducto[] = [];
-
-  function errorSelector(mensaje: string) {
-    selError.textContent = mensaje;
-    selError.classList.remove('hidden');
-  }
-
-  /** La clave se pide al asesor una vez por producto. La autorización vale 20 minutos. */
-  function pintarSelectorAutorizacion() {
-    const aut = selProducto ? autorizacionManualVigente(selProducto.id) : null;
-    selClaveBloque.classList.toggle('hidden', !selProducto || !requiereClaveCodigoManual || !!aut);
-    selAutorizado.classList.toggle('hidden', !aut);
-    if (aut) selAutorizado.textContent = `Autorizado por ${aut.nombre}`;
-    selError.classList.add('hidden');
-  }
-
-  async function elegirUnidadDelSelector(codigo: string, boton: HTMLButtonElement) {
-    if (!selProducto) return;
-    selError.classList.add('hidden');
-    let aut = autorizacionManualVigente(selProducto.id);
-    if (!aut) {
-      if (requiereClaveCodigoManual && !selClave.value) return errorSelector('Escribe la contraseña de un encargado, supervisor, gerente o administrador.');
-      boton.disabled = true;
-      try {
-        const r = await inventoryService.autorizarCodigoManual({ clave: requiereClaveCodigoManual ? selClave.value : undefined, producto_id: selProducto.id });
-        aut = { token: r.token, nombre: r.autorizado_por, vence_en: r.vence_en, codigos: manualPorProducto.get(selProducto.id)?.codigos ?? new Set<string>() };
-        manualPorProducto.set(selProducto.id, aut);
-      } catch (err) {
-        selClave.value = ''; // la contraseña de quien autoriza no se queda escrita
-        boton.disabled = false;
-        return errorSelector(err instanceof Error ? err.message : 'No se pudo verificar la autorización.');
-      }
-      selClave.value = '';
-      pintarSelectorAutorizacion();
-    }
-    // La unidad entra al carrito y queda marcada como elegida a mano (la venta guarda quién lo autorizó)
-    if (agregarUnidad(selProducto, codigo)) aut.codigos.add(codigo);
-    pintarSelectorUnidades();
-  }
-
-  function pintarSelectorProductos() {
-    const lista = filtrarProductos(selBuscar.value).filter((p) => p.stock_actual > 0 && !esPorCantidad(p));
-    selLista.innerHTML = lista.length
-      ? lista
-          .slice(0, 40)
-          .map(
-            (p) => `
-          <li>
-            <button type="button" data-sel-producto="${p.id}" class="flex w-full items-center gap-3 px-5 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800">
-              ${htmlMiniatura(p.imagen_url, p.nombre, 'h-10 w-10')}
-              <span class="min-w-0 flex-1">
-                <span class="block break-words text-sm font-medium text-slate-900 dark:text-white">${escaparHtml(p.nombre)}</span>
-                <span class="block break-words text-xs text-slate-500 dark:text-slate-400">${escaparHtml(p.categoria)} · ${precioEnLinea(p.precio_venta, bsFijoDe(p))}</span>
-              </span>
-              <span class="shrink-0 text-xs text-slate-500 dark:text-slate-400">${p.stock_actual} u.</span>
-            </button>
-          </li>`
-          )
-          .join('')
-      : '<li class="px-5 py-6 text-sm text-slate-500 dark:text-slate-400">No hay productos con stock que coincidan.</li>';
-  }
-
-  function pintarSelectorUnidades() {
-    if (!selProducto) return;
-    const q = selBuscar.value.trim();
-    const enCarrito = new Set(carrito.flatMap((l) => l.unidades));
-    const lista = selUnidades.filter((u) => !q || u.codigo.includes(q));
-    selLista.innerHTML = lista.length
-      ? lista
-          .map((u) => {
-            const tomada = enCarrito.has(u.codigo);
-            return `
-          <li class="flex items-center justify-between gap-3 px-5 py-2.5">
-            <span class="min-w-0">
-              <span class="block font-mono text-sm text-slate-900 dark:text-white">${escaparHtml(u.codigo)}</span>
-              ${u.impresa_en ? '' : '<span class="block text-[11px] text-amber-600 dark:text-amber-400">Aún sin etiqueta impresa</span>'}
-            </span>
-            <button type="button" data-sel-unidad="${escaparHtml(u.codigo)}" ${tomada ? 'disabled' : ''} class="shrink-0 rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:dark:bg-slate-700">${tomada ? 'En el carrito' : '+ Agregar'}</button>
-          </li>`;
-          })
-          .join('')
-      : `<li class="px-5 py-6 text-sm text-slate-500 dark:text-slate-400">${selUnidades.length ? 'Ningún código coincide.' : 'Este producto no tiene unidades disponibles.'}</li>`;
-  }
-
-  async function elegirProductoDelSelector(id: string) {
-    const producto = productos.find((p) => p.id === id);
-    if (!producto) return;
-    selProducto = producto;
-    selBuscar.value = '';
-    selBuscar.placeholder = 'Filtrar por código (ej. los últimos dígitos)...';
-    selBuscar.inputMode = 'numeric';
-    selVolver.classList.remove('hidden');
-    pintarSelectorAutorizacion();
-    selAyuda.textContent = `${producto.nombre}: elige la unidad que vas a vender.`;
-    selLista.innerHTML = '<li class="px-5 py-6 text-sm text-slate-500 dark:text-slate-400">Cargando unidades...</li>';
-    try {
-      selUnidades = await inventoryService.listarUnidades({ productoId: id, estado: 'DISPONIBLE' });
-    } catch {
-      selUnidades = [];
-      selLista.innerHTML = '<li class="px-5 py-6 text-sm text-red-600 dark:text-red-400">No se pudieron cargar las unidades (¿sin conexión?).</li>';
-      return;
-    }
-    pintarSelectorUnidades();
-  }
-
-  function volverAProductos() {
-    selProducto = null;
-    selBuscar.value = '';
-    selBuscar.placeholder = 'Nombre, categoría o referencia...';
-    selBuscar.inputMode = 'text';
-    selVolver.classList.add('hidden');
-    pintarSelectorAutorizacion();
-    selAyuda.textContent = 'Busca el producto y elige la unidad que vas a vender.';
-    pintarSelectorProductos();
-    selBuscar.focus();
-  }
-
-  document.getElementById('pos-seleccionar-codigo')!.addEventListener('click', () => {
-    limpiarError();
-    volverAProductos();
-    dialogoSelector.showModal();
-  });
-  document.getElementById('pos-selector-cerrar')!.addEventListener('click', () => dialogoSelector.close());
-  document.getElementById('pos-selector-listo')!.addEventListener('click', () => dialogoSelector.close());
-  dialogoSelector.addEventListener('click', (e) => {
-    if (e.target === dialogoSelector) dialogoSelector.close();
-  });
-  dialogoSelector.addEventListener('close', () => {
-    selClave.value = '';
-    enfocarCodigo();
-  });
-  selVolver.addEventListener('click', volverAProductos);
-  selBuscar.addEventListener('input', () => (selProducto ? pintarSelectorUnidades() : pintarSelectorProductos()));
-  selLista.addEventListener('click', (e) => {
-    const objetivo = e.target as HTMLElement;
-    const producto = objetivo.closest<HTMLElement>('[data-sel-producto]')?.dataset.selProducto;
-    if (producto) return void elegirProductoDelSelector(producto);
-    const codigo = objetivo.closest<HTMLElement>('[data-sel-unidad]')?.dataset.selUnidad;
-    const botonUnidad = objetivo.closest<HTMLButtonElement>('[data-sel-unidad]');
-    if (codigo && botonUnidad && selProducto) void elegirUnidadDelSelector(codigo, botonUnidad);
-  });
-
-  // --- Pasos de "Procesar venta": 1) escanear el QR de cada unidad, 2) datos del cliente, 3) cobro ---------------------------
-  type Paso = 'escaneo' | 'cliente' | 'pago';
-  const TITULO_PASO: Record<Paso, string> = { escaneo: 'Escanear unidades', cliente: 'Datos del cliente', pago: 'Cobro' };
-  let pasos: Paso[] = ['cliente', 'pago'];
+  // --- Pasos de "Procesar venta": 1) escanear el QR si corresponde, 2) cobro ---------------------------
+  type Paso = 'escaneo' | 'pago';
+  const TITULO_PASO: Record<Paso, string> = { escaneo: 'Escanear unidades', pago: 'Cobro' };
+  let pasos: Paso[] = ['pago'];
   let pasoActual = 0;
 
   const listaEscaneo = document.getElementById('pos-escaneo-lista') as HTMLUListElement;
   const campoEscaneo = document.getElementById('pos-escaneo-codigo') as HTMLInputElement;
+  const pantallaTactilEscaneo = window.matchMedia('(pointer: coarse)');
   const errorEscaneo = document.getElementById('pos-escaneo-error') as HTMLParagraphElement;
   const botonSinConexion = document.getElementById('pos-escaneo-sinconexion') as HTMLButtonElement;
   const botonSiguiente = document.getElementById('pos-confirmar-si') as HTMLButtonElement;
   const botonAtras = document.getElementById('pos-confirmar-no') as HTMLButtonElement;
   const escaneoAbierto = () => dialogoConfirmar.open && pasos[pasoActual] === 'escaneo';
+
+  const lectoresFoto = [...document.querySelectorAll<HTMLElement>('[data-pos-qr-foto]')];
+  const botonesFoto = lectoresFoto.map((panel) => panel.querySelector<HTMLButtonElement>('[data-elegir-qr-foto]')!);
+  let leyendoFoto = false;
+  let sesionFoto = 0;
+  dialogoConfirmar.addEventListener('close', () => { sesionFoto++; });
+
+  for (const [indice, panel] of lectoresFoto.entries()) {
+    const boton = botonesFoto[indice];
+    const archivo = panel.querySelector<HTMLInputElement>('input[type=file]')!;
+    const estado = panel.querySelector<HTMLElement>('[data-estado-qr-foto]')!;
+    const validar = panel.dataset.posQrFoto === 'validacion';
+    const sigueAbierto = () => validar ? escaneoAbierto() : !dialogoConfirmar.open;
+
+    boton.addEventListener('click', () => {
+      estado.textContent = '';
+      estado.removeAttribute('data-error');
+      if (typeof archivo.showPicker === 'function') {
+        try {
+          archivo.showPicker();
+          return;
+        } catch {
+          // Algunos navegadores necesitan la activación tradicional del campo.
+        }
+      }
+      archivo.click();
+    });
+    archivo.addEventListener('change', async () => {
+      const foto = archivo.files?.[0];
+      archivo.value = '';
+      if (!foto || leyendoFoto || !sigueAbierto()) return;
+      const sesion = sesionFoto;
+      leyendoFoto = true;
+      for (const control of botonesFoto) control.disabled = true;
+      estado.textContent = 'Leyendo QR…';
+      try {
+        let codigo: string;
+        try {
+          const [{ Html5Qrcode, Html5QrcodeSupportedFormats }, { reducirImagen }] = await Promise.all([
+            import('html5-qrcode'), import('../utils/imagenes'),
+          ]);
+          const imagen = await reducirImagen(foto, { ladoMaximo: 2048, calidad: 0.95 });
+          const lector = new Html5Qrcode('pos-qr-foto-lector', { formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE], verbose: false });
+          try {
+            codigo = await lector.scanFile(new File([imagen], 'qr.jpg', { type: imagen.type }), false);
+          } finally {
+            lector.clear();
+          }
+        } catch {
+          if (sesion === sesionFoto && sigueAbierto()) {
+            estado.setAttribute('data-error', '');
+            estado.textContent = 'No se pudo leer el QR. Elige otra foto donde se vea completo y nítido.';
+          }
+          return;
+        }
+        if (sesion !== sesionFoto || !sigueAbierto()) return;
+        if (validar) await registrarEscaneo(codigo);
+        else await agregarPorCodigo(codigo);
+      } catch (err) {
+        if (sesion === sesionFoto && sigueAbierto()) {
+          estado.setAttribute('data-error', '');
+          estado.textContent = err instanceof Error ? err.message : 'No se pudo procesar el código.';
+        }
+      } finally {
+        leyendoFoto = false;
+        for (const control of botonesFoto) control.disabled = false;
+        if (!estado.hasAttribute('data-error')) estado.textContent = '';
+      }
+    });
+  }
 
   /** Líneas del carrito con unidades todavía sin escanear. */
   const pendientesDeEscanear = () => carrito.filter((l) => !esPorCantidad(l.producto) && l.unidades.length < l.cantidad);
@@ -2507,8 +2843,11 @@ import { alCambiarDatos } from '../lib/realtime';
   /** Muestra solo la sección del paso actual y ajusta el encabezado, la barra de avance y los botones. */
   function pintarPasos() {
     const paso = pasos[pasoActual];
+    const mostrarCashea = paso === 'pago' && !!esperaActiva && casheaHabilitado;
+    botonCasheaEspera.classList.toggle('hidden', !mostrarCashea);
+    botonCasheaEspera.classList.toggle('inline-flex', mostrarCashea);
     for (const seccion of dialogoConfirmar.querySelectorAll<HTMLElement>('[data-paso]')) seccion.classList.toggle('hidden', seccion.dataset.paso !== paso);
-    // Encabezado de una línea: «Cobro · 2 artículos» (en los otros pasos, «Datos del cliente · paso 2 de 3»)
+    // Encabezado de una línea: «Cobro · 2 artículos» (si hay escaneo, se muestra el avance)
     const articulos = carrito.reduce((suma, l) => suma + l.cantidad, 0);
     document.getElementById('pos-confirmar-titulo')!.textContent = TITULO_PASO[paso];
     document.getElementById('pos-confirmar-resumen')!.textContent =
@@ -2519,7 +2858,7 @@ import { alCambiarDatos } from '../lib/realtime';
       .join('');
     // La lista de productos y el aviso de stock solo en el cobro; el total, siempre
     document.getElementById('pos-confirmar-lineas')!.classList.toggle('hidden', paso !== 'pago');
-    document.getElementById('pos-confirmar-espera')!.classList.toggle('hidden', !(esperaDisponible && paso === 'pago'));
+    botonVentaEnEspera.classList.toggle('hidden', !esperaDisponible || paso !== 'pago' || esCashea());
     errorConfirmar.classList.add('hidden');
     errorEscaneo.classList.add('hidden');
     botonSinConexion.classList.toggle('hidden', !(paso === 'escaneo' && navigator.onLine === false));
@@ -2532,9 +2871,24 @@ import { alCambiarDatos } from '../lib/realtime';
 
   /** El botón principal: «Siguiente» en los pasos previos y, al final, «Cobrar» con el monto en la moneda real y la otra pequeña */
   function pintarBotonPrincipal() {
+    if (enviandoCashea) {
+      botonSiguiente.textContent = 'Registrando venta Cashea…';
+      return;
+    }
+    if (cobroCasheaSinConfirmar) {
+      botonSiguiente.textContent = 'Reintentar registro';
+      return;
+    }
     const ultimo = pasoActual === pasos.length - 1;
     if (!ultimo || carrito.length === 0) {
       botonSiguiente.textContent = 'Siguiente';
+      return;
+    }
+    if (esCashea()) {
+      const inicial = inicialCashea();
+      botonSiguiente.textContent = inicial !== null && inicial > 0 && inicial < totalDelCarrito()
+        ? `Cobrar inicial ${formatearMoneda(inicial)}`
+        : 'Registrar venta Cashea';
       return;
     }
     const { principal, otro } = textosCobro();
@@ -2543,17 +2897,15 @@ import { alCambiarDatos } from '../lib/realtime';
 
   function enfocarPaso() {
     const paso = pasos[pasoActual];
-    // En el POS la pistola lectora escribe y manda Enter: el foco va siempre al campo del paso
-    (paso === 'escaneo' ? campoEscaneo : paso === 'cliente' ? campoCedula : null)?.focus();
+    // En el POS la pistola lectora escribe y manda Enter: el foco va al campo de escaneo
+    if (paso === 'escaneo') enfocarEscaneo();
   }
 
-  function irAlPaso(paso: Paso) {
-    const i = pasos.indexOf(paso);
-    if (i < 0 || i === pasoActual) return;
-    pasoActual = i;
-    pintarPasos();
-    enfocarPaso();
+  function enfocarEscaneo() {
+    campoEscaneo.inputMode = pantallaTactilEscaneo.matches ? 'none' : 'text';
+    campoEscaneo.focus({ preventScroll: true });
   }
+
   function avanzar() {
     if (pasoActual >= pasos.length - 1) return;
     pasoActual += 1;
@@ -2600,14 +2952,20 @@ import { alCambiarDatos } from '../lib/realtime';
       errorDeEscaneo(`La unidad ${codigo} ya está en esta venta.`);
       return false;
     }
-    let unidad: UnidadProducto | null;
-    try {
-      unidad = await inventoryService.obtenerUnidadPorCodigo(codigo);
-    } catch (err) {
-      errorDeEscaneo('No se pudo consultar ese código (¿sin conexión?).', esErrorDeRed(err));
+    if (unidadEnOtraEspera(codigo)) {
+      errorDeEscaneo(`La unidad ${codigo} está reservada en otra venta en espera. Retoma esa venta para cobrarla.`);
       return false;
     }
-    const noVendible = alertaUnidadNoVendible(unidad, codigo, localActivoId);
+    let unidad: UnidadProducto | null;
+    try {
+      unidad = await inventoryService.obtenerUnidadParaPos(codigo, permiteCasheaEntreLocales());
+    } catch (err) {
+      errorDeEscaneo(err instanceof Error ? err.message : 'No se pudo consultar ese código.', esErrorDeRed(err));
+      return false;
+    }
+    const origen = unidad?.producto_cashea && unidad.local_id !== localActivoId && permiteCasheaEntreLocales()
+      ? { local_id: unidad.local_id, local_nombre: unidad.local_nombre } : undefined;
+    const noVendible = alertaUnidadNoVendible(unidad, codigo, origen?.local_id ?? localActivoId);
     if (noVendible) {
       errorDeEscaneo(`${noVendible.titulo}. ${noVendible.detalle}`);
       vibrar();
@@ -2625,11 +2983,23 @@ import { alCambiarDatos } from '../lib/realtime';
       );
       return false;
     }
+    actualizarPrecioAlEscanear(unidad, productos.find((p) => p.id === unidad.producto_id) ?? linea.producto);
     linea.unidades.push(codigo);
+    if (origen) (linea.origenes ??= {})[codigo] = origen;
     terminarEscaneoSiCompleto();
     return true;
   }
 
+  // La pistola conserva el foco. En una pantalla táctil el teclado virtual se abre al tocar el campo.
+  campoEscaneo.addEventListener('click', () => {
+    if (campoEscaneo.inputMode !== 'none') return;
+    campoEscaneo.blur();
+    campoEscaneo.inputMode = 'text';
+    campoEscaneo.focus({ preventScroll: true });
+  });
+  campoEscaneo.addEventListener('blur', () => {
+    if (pantallaTactilEscaneo.matches) campoEscaneo.inputMode = 'none';
+  });
   campoEscaneo.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
@@ -2773,7 +3143,7 @@ import { alCambiarDatos } from '../lib/realtime';
   });
   dialogoManual.addEventListener('close', () => {
     manualClave.value = '';
-    if (escaneoAbierto()) campoEscaneo.focus();
+    if (escaneoAbierto()) enfocarEscaneo();
   });
 
   // Móvil: el carrito queda debajo de los productos; estos botones llevan hasta él (para cambiar cantidades o quitar productos)
@@ -2788,31 +3158,27 @@ import { alCambiarDatos } from '../lib/realtime';
 
   // Manda el ticket como IMAGEN al WhatsApp del cliente. Una página no puede elegir el chat desde el menú Compartir ni adjuntar una imagen
   // en un enlace wa.me (solo lleva texto), así que: se COPIA la imagen y se abre el chat de ESE número; el cajero mantiene pulsado el
-  // cuadro de mensaje, toca "Pegar" y "Enviar". Sin portapapeles (o sin teléfono válido) se descarga la imagen.
+  // cuadro de mensaje, toca "Pegar" y "Enviar". Sin teléfono válido se usa el menú Compartir.
   const botonWhatsApp = document.getElementById('pos-whatsapp') as HTMLButtonElement;
   const botonCompartir = document.getElementById('pos-compartir') as HTMLButtonElement;
 
   botonWhatsApp.addEventListener('click', async () => {
-    if (!ultimaVenta) return;
     const venta = ultimaVenta;
+    if (venta?.local_id !== LOCAL_CONTROLES_ID) return;
+    const chat = urlWhatsApp(venta.cliente_telefono);
+    if (!chat) {
+      await compartirTicket(venta);
+      return;
+    }
     // Sin ningún "await" antes: el iPhone solo deja copiar al portapapeles dentro del toque del cajero (la imagen ya se está preparando)
     const copiada = copiarImagenAlPortapapeles((imagenTicket ??= archivoDeTicket(venta)));
     botonWhatsApp.disabled = true;
     try {
       const copiadaOk = await copiada;
-      const chat = urlWhatsApp(venta.cliente_telefono);
       if (!copiadaOk) {
         descargarArchivos([await imagenTicket!]);
-        if (chat) window.open(chat, '_blank', 'noopener');
-        avisoWhatsApp(
-          chat
-            ? 'No se pudo copiar la imagen: se descargó. Adjúntala en el chat de WhatsApp del cliente (clip → Fotos/Archivos).'
-            : 'La imagen del ticket se descargó. El teléfono del cliente no parece válido para abrir su chat.'
-        );
-        return;
-      }
-      if (!chat) {
-        avisoWhatsApp(`Imagen copiada, pero el teléfono ${venta.cliente_telefono} no parece válido para WhatsApp. Pégala en el chat del cliente.`, true);
+        window.open(chat, '_blank', 'noopener');
+        avisoWhatsApp('No se pudo copiar la imagen: se descargó. Adjúntala en el chat de WhatsApp del cliente (clip → Fotos/Archivos).');
         return;
       }
       avisoWhatsApp(`Imagen copiada. En el chat de ${venta.cliente_nombre}: mantén pulsado el cuadro de mensaje, toca Pegar y Enviar.`);
@@ -2826,14 +3192,14 @@ import { alCambiarDatos } from '../lib/realtime';
   });
 
   // Alternativa: el menú Compartir del teléfono (el cajero elige el chat); en una computadora no existe y se descarga la imagen
-  botonCompartir.addEventListener('click', async () => {
-    if (!ultimaVenta) return;
+  async function compartirTicket(venta: VentaRegistrada) {
+    if (botonCompartir.disabled) return;
     botonCompartir.disabled = true;
     try {
-      const archivo = await (imagenTicket ??= archivoDeTicket(ultimaVenta));
+      const archivo = await (imagenTicket ??= archivoDeTicket(venta));
       if (puedeCompartirArchivos([archivo])) {
         await compartirArchivos([archivo], 'Ticket de venta · Edward Accesorios');
-        avisoWhatsApp(`En WhatsApp elige el chat de ${ultimaVenta.cliente_nombre} (${ultimaVenta.cliente_telefono}).`);
+        avisoWhatsApp('Selecciona la aplicación y el destinatario para compartir el ticket.');
       } else {
         descargarArchivos([archivo]);
         avisoWhatsApp('Este equipo no tiene el menú Compartir: la imagen del ticket se descargó.');
@@ -2844,6 +3210,9 @@ import { alCambiarDatos } from '../lib/realtime';
     } finally {
       botonCompartir.disabled = false;
     }
+  }
+  botonCompartir.addEventListener('click', () => {
+    if (ultimaVenta) void compartirTicket(ultimaVenta);
   });
 
   // --- Instalación de vidrios (Local Vidrios) ---------------------------------------------------------------------
@@ -2936,14 +3305,14 @@ import { alCambiarDatos } from '../lib/realtime';
     window.clearTimeout(esperaInst);
     esperaInst = window.setTimeout(() => void completarPromotorInstalacion(), 350);
   };
-  // Lista de promotores registrados en este local
+  // Directorio compartido de promotores
   const selectorInst = montarSelectorPromotor({
     boton: document.getElementById('pos-inst-lista-abrir')!,
     panel: document.getElementById('pos-inst-lista')!,
     buscador: document.getElementById('pos-inst-lista-buscar') as HTMLInputElement,
     lista: document.getElementById('pos-inst-lista-items')!,
     vacio: document.getElementById('pos-inst-lista-vacio')!,
-    cargar: () => inventoryService.listarPromotoresDelLocal(),
+    cargar: () => inventoryService.listarPromotoresParaVenta(),
     alElegir: (p) => {
       const c = partirCedula(p.cedula);
       instNac.value = c.nac;
@@ -3002,6 +3371,8 @@ import { alCambiarDatos } from '../lib/realtime';
   let esperas: Pendiente[] = [];
   /** La venta en espera que se está retomando en el carrito: al cobrar se cierra con la venta y no cuenta como reservada */
   let esperaActiva: { id: string; nombre: string } | null = null;
+  const unidadEnOtraEspera = (codigo: string): boolean =>
+    esperas.some((e) => e.id !== esperaActiva?.id && e.items?.some((item) => item.unidades?.includes(codigo)));
   const reservadoDe = (productoId: string): number =>
     esperas.filter((e) => e.id !== esperaActiva?.id).reduce((suma, e) => suma + (e.items ?? []).filter((i) => i.producto_id === productoId).reduce((s, i) => s + i.cantidad, 0), 0);
 
@@ -3019,7 +3390,7 @@ import { alCambiarDatos } from '../lib/realtime';
   async function cargarEsperas() {
     if (!esperaDisponible) return;
     try {
-      esperas = await inventoryService.listarEspera();
+      esperas = await inventoryService.listarEsperaParaPos();
     } catch {
       /* sin conexión o sin permiso: se conserva la última lista */
     }
@@ -3028,6 +3399,9 @@ import { alCambiarDatos } from '../lib/realtime';
   }
 
   function pintarBannerEspera() {
+    const mostrarCashea = casheaHabilitado && !esperaActiva;
+    botonCasheaCarrito.classList.toggle('hidden', !mostrarCashea);
+    botonCasheaCarrito.classList.toggle('flex', mostrarCashea);
     bannerEspera.classList.toggle('hidden', !esperaActiva);
     bannerEspera.classList.toggle('flex', !!esperaActiva);
     if (esperaActiva) document.getElementById('pos-espera-banner-texto')!.textContent = `Retomaste la venta en espera${esperaActiva.nombre ? ` de ${esperaActiva.nombre}` : ''}: al cobrarla queda cerrada.`;
@@ -3045,7 +3419,18 @@ import { alCambiarDatos } from '../lib/realtime';
     document.getElementById('pos-espera-vacia')!.classList.toggle('hidden', esperas.length > 0);
     listaEspera.innerHTML = esperas
       .map((e) => {
-        const productosTexto = (e.items ?? []).map((i) => `${i.cantidad} × ${escaparHtml(i.nombre)}`).join(', ');
+        const items = e.items ?? [];
+        const resumen = items.map((item) => `${item.cantidad} × ${escaparHtml(item.nombre)}`).join(', ');
+        const productos = items.map((item) => {
+          const codigos = item.unidades ?? [];
+          const nombre = escaparHtml(item.nombre);
+          const sinCodigo = item.cantidad - codigos.length;
+          return `<li class="px-3 py-2">
+            <p class="mb-1 break-words font-semibold">${item.cantidad} × ${nombre}</p>
+            ${codigos.length ? `<ul class="flex flex-wrap gap-1.5" aria-label="Códigos de las piezas">${codigos.map((codigo) => `<li><code class="select-all rounded bg-white px-1.5 py-0.5 dark:bg-slate-900">${escaparHtml(codigo)}</code></li>`).join('')}</ul>` : ''}
+            ${sinCodigo > 0 ? `<p class="${codigos.length ? 'mt-1.5' : ''}">${codigos.length ? `${sinCodigo} ${sinCodigo === 1 ? 'pieza sin código registrado' : 'piezas sin código registrado'}.` : 'Sin códigos de pieza registrados.'}${item.codigo ? ` Código del producto <code class="select-all">${escaparHtml(item.codigo)}</code>` : ''}</p>` : ''}
+          </li>`;
+        }).join('');
         const activa = e.id === esperaActiva?.id;
         return `<li class="space-y-2 px-5 py-3 text-sm">
           <div class="flex items-start justify-between gap-3">
@@ -3055,7 +3440,15 @@ import { alCambiarDatos } from '../lib/realtime';
             </div>
             <span class="shrink-0 font-semibold tabular-nums">${formatearMoneda(e.monto_usd)}</span>
           </div>
-          <p class="text-xs text-slate-600 dark:text-slate-300">${productosTexto}</p>
+          <details class="group/espera">
+            <summary class="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 rounded-md px-1 text-xs text-slate-600 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-brand-500 dark:text-slate-300 dark:hover:bg-slate-800 [&::-webkit-details-marker]:hidden">
+              <span class="min-w-0 break-words">${resumen || 'Sin productos registrados'}<span class="sr-only">. Ver códigos de la venta</span></span>
+              <span class="grid size-8 shrink-0 place-items-center rounded-md text-slate-500 group-open/espera:bg-brand-50 group-open/espera:text-brand-700 dark:text-slate-400 dark:group-open/espera:bg-slate-800 dark:group-open/espera:text-brand-300">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="size-4" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/></svg>
+              </span>
+            </summary>
+            <ul class="mb-1 divide-y divide-slate-200 rounded-md bg-slate-50 text-xs text-slate-600 dark:divide-slate-700 dark:bg-slate-800 dark:text-slate-300">${productos || '<li class="px-3 py-2">Sin productos registrados.</li>'}</ul>
+          </details>
           <div class="flex gap-2">
             ${
               activa
@@ -3095,6 +3488,27 @@ import { alCambiarDatos } from '../lib/realtime';
       mostrarError('Esa venta en espera ya no existe: se cobró o se liberó.');
       return false;
     }
+    const conCodigos = (espera.items ?? []).filter((item) => item.unidades?.length);
+    if (conCodigos.length) {
+      try {
+        const disponibles = await inventoryService.listarUnidades({ codigos: conCodigos.flatMap((item) => item.unidades ?? []), estado: 'DISPONIBLE', localId: espera.local_id });
+        const productoPorCodigo = new Map(disponibles.map((u) => [u.codigo, u.producto_id]));
+        const faltantes = conCodigos.flatMap((item) => (item.unidades ?? []).filter((codigo) => productoPorCodigo.get(codigo) !== item.producto_id));
+        if (faltantes.length) {
+          const texto = `Estas etiquetas de la venta en espera ya no están disponibles en este local: ${faltantes.join(', ')}.`;
+          errorDeLista(texto);
+          mostrarError(texto);
+          return false;
+        }
+      } catch {
+        const texto = 'No se pudieron comprobar las etiquetas guardadas. Intenta retomar la venta de nuevo.';
+        errorDeLista(texto);
+        mostrarError(texto);
+        return false;
+      }
+    }
+    if (carrito.length || esperaActiva) return false;
+    limpiarCashea();
     esperaActiva = { id: espera.id, nombre: espera.promotor_nombre ?? '' };
     await cargarProductos(); // ahora lo reservado por esta venta vuelve a estar disponible para su carrito
     const avisos: string[] = [];
@@ -3106,7 +3520,7 @@ import { alCambiarDatos } from '../lib/realtime';
       }
       const cantidad = Math.min(item.cantidad, producto.stock_actual);
       if (cantidad < item.cantidad) avisos.push(`De «${item.nombre}» solo hay ${producto.stock_actual} (se dejó ${item.cantidad}).`);
-      if (cantidad > 0) carrito.push({ producto, cantidad, unidades: [] });
+      if (cantidad > 0) carrito.push({ producto, cantidad, unidades: esPorCantidad(producto) ? [] : (item.unidades ?? []).slice(0, cantidad) });
     }
     if (carrito.length === 0) {
       esperaActiva = null;
@@ -3160,8 +3574,8 @@ import { alCambiarDatos } from '../lib/realtime';
   });
 
   // Desde el cobro: «Dejar en espera» guarda el carrito y lo vacía
-  document.getElementById('pos-confirmar-espera')!.addEventListener('click', () => {
-    if (carrito.length === 0) return;
+  botonVentaEnEspera.addEventListener('click', () => {
+    if (carrito.length === 0 || esCashea()) return;
     dialogoConfirmar.close();
     errorEspera.classList.add('hidden');
     campoEsperaNombre.value = esperaActiva?.nombre ?? '';
@@ -3180,20 +3594,16 @@ import { alCambiarDatos } from '../lib/realtime';
     boton.textContent = 'Guardando...';
     errorEspera.classList.add('hidden');
     try {
-      // Si se estaba retomando una venta en espera y se vuelve a dejar, la anterior se libera para no reservar dos veces lo mismo
-      if (esperaActiva) {
-        await inventoryService.liberarEspera(esperaActiva.id);
-        esperaActiva = null;
-        pintarBannerEspera();
-        await cargarEsperas();
-      }
       await inventoryService.ponerEnEspera({
-        items: carrito.map((l) => ({ producto_id: l.producto.id, cantidad: l.cantidad })),
+        esperaId: esperaActiva?.id,
+        items: carrito.map((l) => ({ producto_id: l.producto.id, cantidad: l.cantidad, unidades: l.unidades })),
         promotor_nombre: campoEsperaNombre.value,
         nota: campoEsperaNota.value,
       });
       dialogoEspera.close();
       carrito = [];
+      esperaActiva = null;
+      pintarBannerEspera();
       manualPorProducto.clear();
       limpiarDatosCliente();
       renderCarrito();
@@ -3219,16 +3629,21 @@ import { alCambiarDatos } from '../lib/realtime';
   // El POS vende desde UN local: en la vista "Todos los locales" del administrador se pide elegir uno
   inventoryService.obtenerContextoLocal().then((contexto) => {
     puedeMarcarDanados = esGerencia(contexto?.sesion.rol);
+    puedeDescontarSinClave = puedeDescontarPrecioSinClave(contexto?.sesion.rol);
+    puedeGuardarPrecioDeCatalogo = puedeGuardarPrecioDeCaja(contexto?.sesion.rol, contexto?.sesion.id);
     requiereClaveCodigoManual = contexto?.sesion.rol === 'vendedor';
     instalacionDisponible = contexto?.local?.tipo === 'vidrios';
     if (contexto?.local) {
       localActivoId = contexto.local.id;
+      casheaHabilitado = !!contexto.local.cashea_habilitado;
+      cajaCasheaCosmos = contexto.local.sede === 'Cosmos' && casheaHabilitado && inventoryService.obtenerEstadoConexion().usaServidor;
+      pintarBannerEspera();
       esperaDisponible = true;
       botonEsperaAbrir.classList.remove('hidden');
-      if (contexto.local.tipo === 'vidrios') activarCobroRapido(leerUltimoMetodo());
-      else formPagos.activarCobroRapido(leerUltimoMetodo()); // los demás locales: mismos botones de tipo de cobro, sin datos del cliente opcionales
+      formPagos.activarCobroRapido(leerUltimoMetodo());
       // Desde Pendientes → «Cobrar ahora» se llega con ?espera=<id>: se retoma esa venta en cuanto carga el catálogo
       void cargarProductos().then(() => {
+        void prepararRespaldo();
         const espera = new URLSearchParams(window.location.search).get('espera');
         if (espera) {
           window.history.replaceState(null, '', window.location.pathname);
@@ -3237,7 +3652,12 @@ import { alCambiarDatos } from '../lib/realtime';
       });
       enfocarCodigo();
       // Otro dispositivo vendió o ingresó mercancía: el stock se actualiza solo y el carrito se ajusta
-      alCambiarDatos(['inventario_local', 'productos', 'unidades_producto', 'pendientes'], refrescarEnVivo);
+      alCambiarDatos(['inventario_local', 'productos', 'unidades_producto', 'pendientes'], refrescarEnVivo, undefined, localActivoId);
+      window.addEventListener('easystem:ventas-sincronizadas', () => {
+        refrescarEnVivo();
+        void inventoryService.prepararEtiquetasPos().catch(() => {});
+      });
+      window.addEventListener('online', () => void prepararRespaldo());
       return;
     }
     cargando.classList.add('hidden');

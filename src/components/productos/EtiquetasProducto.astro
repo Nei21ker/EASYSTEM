@@ -1,0 +1,248 @@
+---
+const boton = 'rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800';
+const rojo = 'rounded-lg border border-red-300 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-40 dark:border-red-500/40 dark:text-red-300 dark:hover:bg-red-500/10';
+---
+<dialog id="eup-dialogo" aria-labelledby="eup-titulo" class="m-auto w-[min(94vw,36rem)] max-h-[90dvh] overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+  <div class="flex max-h-[90dvh] flex-col">
+    <div class="flex items-start justify-between gap-3 border-b border-slate-200 p-4 dark:border-slate-700">
+      <div class="min-w-0">
+        <h2 id="eup-titulo" class="break-words text-base font-semibold"></h2>
+        <p id="eup-alcance" class="mt-1 text-xs text-slate-500 dark:text-slate-400"></p>
+      </div>
+      <button id="eup-cerrar" type="button" class={boton}>Cerrar</button>
+    </div>
+
+    <div id="eup-seleccion" class="hidden flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-700">
+      <button id="eup-baja-lote" type="button" class={rojo}>Dar de baja selección</button>
+      <button id="eup-limpiar" type="button" class={boton}>Quitar selección</button>
+      <p id="eup-local-seleccion" class="w-full text-xs text-slate-500 dark:text-slate-400"></p>
+    </div>
+    <div id="eup-confirmacion" class="hidden border-b border-red-200 bg-red-50 p-4 dark:border-red-500/40 dark:bg-red-500/10">
+      <p id="eup-pregunta" class="text-sm font-semibold"></p>
+      <p id="eup-efecto" class="mt-1 text-xs"></p>
+      <div class="mt-3 flex flex-wrap gap-2">
+        <button id="eup-cancelar" type="button" class={boton}>Cancelar</button>
+        <button id="eup-eliminar" type="button" class={rojo}>Confirmar baja</button>
+      </div>
+    </div>
+
+    <p id="eup-estado" role="status" class="hidden px-4 pt-3 text-sm text-slate-600 dark:text-slate-300"></p>
+    <p id="eup-error" role="alert" class="hidden px-4 pt-3 text-sm text-red-700 dark:text-red-300"></p>
+    <div class="min-h-0 flex-1 overflow-y-auto px-4">
+      <ul id="eup-lista" class="divide-y divide-slate-100 dark:divide-slate-800"></ul>
+      <button id="eup-mas" type="button" class={boton + ' my-3 hidden'}>Mostrar más códigos</button>
+      <button id="eup-reintentar" type="button" class={boton + ' my-3 hidden'}>Volver a consultar</button>
+    </div>
+    <div class="border-t border-slate-200 p-4 dark:border-slate-700">
+      <a id="eup-reimprimir" class="text-sm font-semibold text-brand-700 underline dark:text-brand-300" href="/ingreso">Reimprimir etiquetas</a>
+    </div>
+  </div>
+</dialog>
+
+<script>
+  import * as inventario from '../../lib/inventoryService';
+  import { esGlobal } from '../../lib/auth';
+  import { esPorCantidad } from '../../utils/controlPorCantidad';
+  import { MAX_UNIDADES_BAJA_PRODUCTO } from '../../utils/eliminarUnidad';
+  import { escaparHtml } from '../../utils/productosUI';
+  import type { ProductoConRelaciones, UnidadProducto } from '../../types/database.types';
+
+  const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+  const dialogo = $<HTMLDialogElement>('eup-dialogo');
+  const lista = $('eup-lista');
+  const botonMas = $<HTMLButtonElement>('eup-mas');
+  const botonCerrar = $<HTMLButtonElement>('eup-cerrar');
+  const botonEliminar = $<HTMLButtonElement>('eup-eliminar');
+  const cancelar = $<HTMLButtonElement>('eup-cancelar');
+  const pagina = 50;
+  const estados: Record<UnidadProducto['estado'], string> = {
+    DISPONIBLE: 'Disponible', VENDIDA: 'Vendida', EN_TRANSITO: 'En tránsito', BAJA: 'Dada de baja',
+  };
+  let producto: ProductoConRelaciones | null = null;
+  let unidades: UnidadProducto[] = [];
+  let nombres = new Map<string, string>();
+  let cursor = '';
+  let localId: string | undefined;
+  let objetivo: UnidadProducto[] = [];
+  const seleccion = new Set<string>();
+  let hayMas = false;
+  let cargando = false;
+  let guardando = false;
+  let sesionDialogo = 0;
+  const nombreLocal = (id: string) => nombres.get(id) ?? 'Local';
+
+  function texto(id: string, valor = '') {
+    const el = $(id);
+    el.textContent = valor;
+    el.classList.toggle('hidden', !valor);
+  }
+
+  const botonLote = $<HTMLButtonElement>('eup-baja-lote');
+
+  function pintarSeleccion() {
+    const seleccionadas = unidades.filter((u) => seleccion.has(u.codigo));
+    const local = seleccionadas[0]?.local_id;
+    $('eup-seleccion').classList.toggle('hidden', !local || !!objetivo.length);
+    $('eup-seleccion').classList.toggle('flex', !!local && !objetivo.length);
+    botonLote.textContent = `Dar de baja (${seleccion.size})`;
+    $('eup-local-seleccion').textContent = localId || !local ? '' : `Selección de ${nombreLocal(local)}. Elige piezas de este local para la misma baja.`;
+    for (const casilla of lista.querySelectorAll<HTMLInputElement>('[data-eup-seleccionar]')) {
+      const marcada = seleccion.has(casilla.value);
+      casilla.checked = marcada;
+      casilla.disabled = guardando || !!objetivo.length || (!marcada &&
+        (seleccion.size >= MAX_UNIDADES_BAJA_PRODUCTO || (!!local && casilla.dataset.eupLocal !== local)));
+    }
+  }
+
+  function pintar() {
+    lista.innerHTML = unidades.map((unidad) => `
+      <li data-eup-codigo="${escaparHtml(unidad.codigo)}" class="flex items-center justify-between gap-2 py-3">
+        ${unidad.estado === 'DISPONIBLE' ? `<input type="checkbox" data-eup-seleccionar data-eup-local="${escaparHtml(unidad.local_id)}" value="${escaparHtml(unidad.codigo)}" aria-label="Seleccionar unidad ${escaparHtml(unidad.codigo)}" class="size-4 shrink-0 accent-brand-600" />` : ''}
+        <div class="min-w-0 flex-1">
+          <p class="break-all font-mono text-sm font-semibold">${escaparHtml(unidad.codigo)}</p>
+          <p class="break-words text-xs text-slate-500 dark:text-slate-400">${estados[unidad.estado]} · ${escaparHtml(nombreLocal(unidad.local_id))}</p>
+        </div>
+        ${unidad.estado === 'DISPONIBLE' ? `<button type="button" data-eup-eliminar aria-label="Eliminar unidad ${escaparHtml(unidad.codigo)}" ${guardando || objetivo.length ? 'disabled' : ''}
+          class="shrink-0 rounded-lg border border-red-300 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-40 dark:border-red-500/40 dark:text-red-300 dark:hover:bg-red-500/10">Eliminar</button>` : ''}
+      </li>`).join('');
+    botonMas.classList.toggle('hidden', !hayMas);
+    botonMas.disabled = cargando || guardando || !!objetivo.length;
+    pintarSeleccion();
+  }
+
+  async function cargar() {
+    if (!producto || cargando || guardando) return;
+    const turno = sesionDialogo;
+    cargando = true;
+    botonMas.disabled = true;
+    $('eup-reintentar').classList.add('hidden');
+    texto('eup-error');
+    if (!unidades.length) texto('eup-estado', 'Consultando códigos…');
+    try {
+      const filas = await inventario.listarUnidades({ productoId: producto.id, localId, sinBajas: true, desdeCodigo: cursor, limite: pagina + 1 });
+      if (turno !== sesionDialogo) return;
+      if (!Array.isArray(filas)) throw new Error('No se recibió la lista de códigos. Intenta de nuevo.');
+      const visibles = filas.slice(0, pagina);
+      unidades.push(...visibles);
+      cursor = visibles.at(-1)?.codigo ?? cursor;
+      hayMas = filas.length > pagina;
+      texto('eup-estado', unidades.length ? '' : esPorCantidad(producto) ? 'Este producto se controla por cantidad. Su etiqueta identifica el producto.' : 'Este producto todavía no tiene códigos en esta vista.');
+    } catch (err) {
+      if (turno !== sesionDialogo) return;
+      texto('eup-estado');
+      texto('eup-error', err instanceof Error ? err.message : 'No se pudieron consultar los códigos.');
+      $('eup-reintentar').classList.remove('hidden');
+    } finally {
+      if (turno === sesionDialogo) {
+        cargando = false;
+        pintar();
+      }
+    }
+  }
+
+  function mostrarConfirmacion(piezas: UnidadProducto[] = []) {
+    objetivo = piezas;
+    const [primera] = piezas;
+    $('eup-confirmacion').classList.toggle('hidden', !primera);
+    if (primera) {
+      const local = nombreLocal(primera.local_id);
+      $('eup-pregunta').textContent = piezas.length === 1 ? `¿Dar de baja ${primera.codigo} de ${local}?` : `¿Dar de baja ${piezas.length} unidades de ${local}?`;
+      $('eup-efecto').textContent = piezas.length === 1
+        ? 'Se descontará una unidad del stock y su código quedará en el historial.'
+        : `Se descontarán ${piezas.length} unidades del stock y sus códigos quedarán en el historial.`;
+      cancelar.focus();
+    }
+    pintar();
+    if (primera) $('eup-confirmacion').scrollIntoView({ block: 'nearest' });
+  }
+
+  window.addEventListener('easystem:etiquetas-producto', async (evento) => {
+    if (dialogo.open) return;
+    const elegido = (evento as CustomEvent<ProductoConRelaciones>).detail;
+    const contexto = await inventario.obtenerContextoLocal().catch(() => null);
+    if (!esGlobal(contexto?.sesion.rol) || dialogo.open) return;
+    sesionDialogo++;
+    producto = elegido;
+    unidades = [];
+    cursor = '';
+    hayMas = false;
+    nombres = new Map(contexto?.locales.map((l) => [l.id, [l.sede, l.nombre].filter(Boolean).join(' · ')]));
+    localId = contexto?.local?.id;
+    $('eup-titulo').textContent = `Etiquetas de ${elegido.nombre}`;
+    $('eup-alcance').textContent = localId ? nombreLocal(localId) : 'Todos los locales a los que tienes acceso';
+    $<HTMLAnchorElement>('eup-reimprimir').href = '/ingreso?reimprimir=' + encodeURIComponent(elegido.id);
+    $('eup-reintentar').classList.add('hidden');
+    texto('eup-error');
+    texto('eup-estado');
+    seleccion.clear();
+    mostrarConfirmacion();
+    dialogo.showModal();
+    void cargar();
+  });
+
+  botonMas.addEventListener('click', () => void cargar());
+  $('eup-reintentar').addEventListener('click', () => void cargar());
+  botonCerrar.addEventListener('click', () => { if (!guardando) dialogo.close(); });
+  dialogo.addEventListener('cancel', (e) => { if (guardando) e.preventDefault(); });
+  dialogo.addEventListener('close', () => {
+    sesionDialogo++;
+    cargando = false;
+    objetivo = [];
+  });
+  cancelar.addEventListener('click', () => mostrarConfirmacion());
+  $('eup-limpiar').addEventListener('click', () => {
+    seleccion.clear();
+    pintarSeleccion();
+  });
+  lista.addEventListener('change', (e) => {
+    const casilla = e.target as HTMLInputElement;
+    if (!casilla.matches('[data-eup-seleccionar]') || casilla.disabled) return;
+    if (casilla.checked) seleccion.add(casilla.value);
+    else seleccion.delete(casilla.value);
+    pintarSeleccion();
+  });
+  botonLote.addEventListener('click', () => {
+    const piezas = unidades.filter((u) => seleccion.has(u.codigo) && u.estado === 'DISPONIBLE');
+    if (!piezas.length || guardando || objetivo.length) return;
+    texto('eup-error');
+    texto('eup-estado');
+    mostrarConfirmacion(piezas);
+  });
+  lista.addEventListener('click', (e) => {
+    const boton = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-eup-eliminar]');
+    const codigo = boton?.closest<HTMLElement>('[data-eup-codigo]')?.dataset.eupCodigo;
+    const unidad = unidades.find((u) => u.codigo === codigo && u.estado === 'DISPONIBLE');
+    if (unidad && !guardando && !objetivo.length) {
+      texto('eup-error');
+      texto('eup-estado');
+      mostrarConfirmacion([unidad]);
+    }
+  });
+  botonEliminar.addEventListener('click', async () => {
+    if (!objetivo.length || guardando) return;
+    const piezas = objetivo;
+    const [primera] = piezas;
+    guardando = true;
+    botonEliminar.disabled = cancelar.disabled = botonCerrar.disabled = true;
+    botonEliminar.textContent = 'Guardando…';
+    texto('eup-error');
+    try {
+      await inventario.eliminarUnidadDeProducto({
+        codigos: piezas.map((u) => u.codigo), productoId: primera.producto_id, localId: primera.local_id,
+      });
+      const retiradas = new Set(piezas.map((u) => u.codigo));
+      unidades = unidades.filter((u) => !retiradas.has(u.codigo));
+      for (const codigo of retiradas) seleccion.delete(codigo);
+      texto('eup-estado', piezas.length === 1 ? `La unidad ${primera.codigo} salió del stock.` : `${piezas.length} unidades salieron del stock.`);
+      window.dispatchEvent(new Event('easystem:productos-cambiaron'));
+    } catch (err) {
+      texto('eup-error', err instanceof Error ? err.message : 'No se pudo eliminar la unidad.');
+    } finally {
+      guardando = false;
+      botonEliminar.disabled = cancelar.disabled = botonCerrar.disabled = false;
+      botonEliminar.textContent = 'Confirmar baja';
+      mostrarConfirmacion();
+      if (!unidades.length && hayMas) await cargar();
+    }
+  });
+</script>

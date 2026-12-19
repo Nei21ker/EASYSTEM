@@ -166,7 +166,7 @@ describe('miniatura de la foto de un producto', () => {
 });
 
 describe('fotos de cuadre (privadas)', () => {
-  it('el encargado sube y lee las de SU local; el de otro local, el vendedor y el contador no', async () => {
+  it('encargado y vendedor pueden adjuntar fotos de su local y el contador puede leer las de locales vigentes', async () => {
     await subirArchivoPrivado(env, sE, rutaCuadre(vidrios), bytes(), 'image/jpeg');
     const leida = await leerArchivoPrivado(env, sE, rutaCuadre(vidrios));
     expect(leida.status).toBe(200);
@@ -174,9 +174,10 @@ describe('fotos de cuadre (privadas)', () => {
     expect((await leida.arrayBuffer()).byteLength).toBe(10);
     await rechazo(subirArchivoPrivado(env, sE, rutaCuadre(accesorios), bytes(), 'image/jpeg'), 403);
     await rechazo(leerArchivoPrivado(env, sE, rutaCuadre(accesorios)), 403);
-    await rechazo(subirArchivoPrivado(env, sV, rutaCuadre(accesorios), bytes(), 'image/jpeg'), 403);
-    await rechazo(leerArchivoPrivado(env, sV, rutaCuadre(accesorios)), 403);
-    await rechazo(leerArchivoPrivado(env, sC, rutaCuadre(vidrios)), 403);
+    await subirArchivoPrivado(env, sV, rutaCuadre(accesorios), bytes(), 'image/jpeg');
+    expect((await leerArchivoPrivado(env, sV, rutaCuadre(accesorios))).status).toBe(200);
+    await rechazo(leerArchivoPrivado(env, sV, rutaCuadre(vidrios)), 403);
+    expect((await leerArchivoPrivado(env, sC, rutaCuadre(vidrios))).status).toBe(200);
   });
 
   it('el administrador y el gerente suben y leen de cualquier local', async () => {

@@ -92,6 +92,7 @@ export const locales = sqliteTable('locales', {
   sede: text('sede'),
   direccion: text('direccion'),
   telefono: text('telefono'),
+  cashea_habilitado: integer('cashea_habilitado', { mode: 'boolean' }).notNull().default(false),
   activo: integer('activo', { mode: 'boolean' }).notNull().default(true),
   created_at: marca('created_at'),
   subscription_status: text('subscription_status', { enum: ['ACTIVE', 'SUSPENDED', 'PAST_DUE'] }).notNull().default('ACTIVE'),
@@ -102,7 +103,7 @@ export const perfiles = sqliteTable('perfiles', {
   id: text('id').primaryKey(),
   email: text('email').notNull(),
   nombre: text('nombre').notNull(),
-  rol: text('rol', { enum: ['administrador', 'gerente', 'supervisor', 'encargado', 'vendedor', 'tecnico', 'contador'] }).notNull().default('vendedor'),
+  rol: text('rol', { enum: ['administrador', 'gerente', 'supervisor', 'utility', 'encargado', 'encargado_barquicenter', 'vendedor', 'tecnico', 'contador'] }).notNull().default('utility'),
   local_id: text('local_id'),
   status: text('status', { enum: ['active', 'inactive'] }).notNull().default('active'),
   last_force_logout_at: text('last_force_logout_at'),
@@ -258,6 +259,26 @@ export const proveedores = sqliteTable('proveedores', {
   updated_at: marca('updated_at'),
 });
 
+export const deudas_proveedores = sqliteTable('deudas_proveedores', {
+  id: text('id').primaryKey(),
+  local_id: text('local_id').notNull(),
+  nombre: text('nombre').notNull(),
+  fecha: text('fecha').notNull(),
+  monto_centavos: integer('monto_centavos').notNull(),
+  saldo_centavos: integer('saldo_centavos').notNull(),
+  creado_por: text('creado_por'),
+  creado_en: marca('creado_en'),
+});
+
+export const abonos_proveedores = sqliteTable('abonos_proveedores', {
+  id: text('id').primaryKey(),
+  deuda_id: text('deuda_id').notNull(),
+  fecha: text('fecha').notNull(),
+  monto_centavos: integer('monto_centavos').notNull(),
+  registrado_por: text('registrado_por'),
+  registrado_en: marca('registrado_en'),
+});
+
 export const inversiones = sqliteTable('inversiones', {
   id: text('id').primaryKey(),
   local_id: text('local_id').notNull(),
@@ -391,6 +412,9 @@ export const ventas = sqliteTable('ventas', {
   comision: real('comision').notNull().default(0),
   precio_autorizado_por: text('precio_autorizado_por'),
   precio_autorizado_nombre: text('precio_autorizado_nombre'),
+  cashea_orden: text('cashea_orden'),
+  cashea_inicial_usd: real('cashea_inicial_usd'),
+  cashea_financiado_usd: real('cashea_financiado_usd'),
 });
 
 export const devoluciones = sqliteTable('devoluciones', {
@@ -410,6 +434,7 @@ export const devoluciones = sqliteTable('devoluciones', {
   pagos: json<PagoVenta[]>('pagos'),
   vuelto: json<DineroEntregado>('vuelto'),
   reembolso: json<DineroEntregado>('reembolso'),
+  cashea_ajuste: text('cashea_ajuste'),
   registrado_por: text('registrado_por'),
   registrado_nombre: text('registrado_nombre'),
 });
@@ -421,6 +446,14 @@ export const tasas_cambio = sqliteTable('tasas_cambio', {
   created_at: marca('created_at'),
   registrado_por: text('registrado_por'),
   registrado_nombre: text('registrado_nombre'),
+  correccion_manual: integer('correccion_manual').notNull().default(0),
+});
+
+export const tasas_bcv_publicadas = sqliteTable('tasas_bcv_publicadas', {
+  fecha_valor: text('fecha_valor').primaryKey(),
+  tasa: real('tasa').notNull(),
+  fuente: text('fuente').notNull(),
+  confirmada_en: text('confirmada_en').notNull(),
 });
 
 // --- Servicio técnico ------------------------------------------------------------------------------------------
@@ -474,6 +507,15 @@ export const empleados = sqliteTable('empleados', {
   cedula: text('cedula').notNull().unique(),
   cargo: text('cargo').notNull(),
   salario_base: real('salario_base').notNull(),
+  tarifa_diaria_eur: real('tarifa_diaria_eur'),
+  pago_banco: text('pago_banco'),
+  pago_documento: text('pago_documento'),
+  pago_titular: text('pago_titular'),
+  comision_por_venta: text('comision_por_venta'),
+  pago_telefono: text('pago_telefono'),
+  pago_tipo_cuenta: text('pago_tipo_cuenta'),
+  pago_numero_cuenta: text('pago_numero_cuenta'),
+  referencia_semanal_eur: real('referencia_semanal_eur'),
   tipo: text('tipo', { enum: ['FIJO', 'INDEPENDIENTE'] }).notNull().default('FIJO'),
   frecuencia_pago: text('frecuencia_pago', { enum: ['QUINCENAL', 'DIARIO'] }).notNull().default('QUINCENAL'),
   estado: text('estado', { enum: ['ACTIVO', 'INACTIVO'] }).notNull().default('ACTIVO'),

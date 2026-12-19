@@ -129,6 +129,7 @@ const lados = [
   import { fechaLocalISO, formatearFecha } from '../../utils/format';
   import { htmlHojaCambio, imprimirHoja } from '../../utils/hojasImpresas';
   import { esPorCantidad } from '../../utils/controlPorCantidad';
+  import { detalleUnidadDeOtroLocal } from '../../utils/unidadesVenta';
   import { advertenciaDeValor, claveContraparte, limitesDelMes, MAX_CANTIDAD_ITEM_INTERCAMBIO, MAX_ITEMS_INTERCAMBIO, resumirCambios, textoDeItems, totalPiezas, valorDeItems } from '../../utils/intercambio';
   import { tasaActual } from '../../stores/tasa';
   import { convertirABs, formatearBolivares } from '../../utils/format';
@@ -283,9 +284,9 @@ const lados = [
     if (k === 's' && esCodigoUnidad(codigo)) {
       if (lineas.s.some((l) => l.unidades.includes(codigo))) return errorLado('s', `La pieza ${codigo} ya está en la lista.`);
       try {
-        const u = await inventoryService.obtenerUnidadPorCodigo(codigo);
+        const u = await inventoryService.obtenerUnidadPorCodigo(codigo, true);
         if (!u) return errorLado('s', `No encontré la pieza ${codigo} en este local.`);
-        if (u.local_id !== localId) return errorLado('s', `La pieza ${codigo} es de otro local.`);
+        if (u.local_id !== localId) return errorLado('s', detalleUnidadDeOtroLocal(codigo, u.local_nombre));
         if (u.estado !== 'DISPONIBLE') return errorLado('s', `La pieza ${codigo} no está disponible (${u.estado === 'VENDIDA' ? 'ya se vendió' : u.estado === 'EN_TRANSITO' ? 'va en un traslado' : 'está dada de baja'}).`);
         const prod = catalogo.find((p) => p.id === u.producto_id);
         if (!prod) return errorLado('s', 'Esa pieza es de un producto que no está en el catálogo.');

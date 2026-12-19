@@ -1,15 +1,15 @@
-// Promotores por local (migración 0028): el selector del cobro con precio de promotor muestra los promotores registrados en ESE local.
+// El selector del cobro usa un directorio compartido y los importes conservan su alcance por local.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { crearEntornoDePrueba, crearUsuarioDePrueba, IDS_LOCALES, peticionComo, reiniciarBase, sembrarLocales, type UsuarioDePrueba } from './ayudas';
 import { cargarSesion, type Sesion } from '../../src/server/authz';
 import { ErrorApi } from '../../src/server/errores';
 import { autorizarPrecio } from '../../src/server/servicios/autorizaciones';
-import { crearPromotor, listarPromotoresDelLocal } from '../../src/server/servicios/promotores';
+import { crearPromotor, listarPromotores, listarPromotoresParaVenta } from '../../src/server/servicios/promotores';
 import { guardarVenta } from '../../src/server/servicios/ventas';
 import type { NuevaVenta } from '../../src/types/database.types';
 
 const env = crearEntornoDePrueba();
-const { accesorios, vidrios } = IDS_LOCALES;
+const { accesorios, vidrios, servicio, controles } = IDS_LOCALES;
 
 let uAdmin: UsuarioDePrueba, uEncargadoVid: UsuarioDePrueba, uEncargadoAcc: UsuarioDePrueba, uVendedorVid: UsuarioDePrueba, uTecnico: UsuarioDePrueba, uContador: UsuarioDePrueba;
 let admin: Sesion, encargadoVid: Sesion, encargadoAcc: Sesion, vendedorVid: Sesion, tecnico: Sesion, contador: Sesion;
@@ -35,29 +35,44 @@ beforeEach(async () => {
     .run();
 });
 
-const nombres = async (s: Sesion, localId?: string) => (await listarPromotoresDelLocal(env, s, localId)).map((p) => p.nombre);
+const nombres = async (s: Sesion, localId?: string) => (await listarPromotoresParaVenta(env, s, localId)).map((p) => p.nombre);
 
-describe('promotores por local', () => {
-  it('un promotor registrado en Vidrios aparece en la lista de Vidrios y no en la de Accesorios', async () => {
-    await crearPromotor(env, encargadoVid, LUIS);
+describe('directorio compartido de promotores', () => {
+  it('un promotor registrado en Vidrios se encuentra con el mismo id en Accesorios', async () => {
+    const luis = await crearPromotor(env, encargadoVid, LUIS);
     await crearPromotor(env, encargadoAcc, ANA);
-    expect(await nombres(vendedorVid)).toEqual(['Luis']); // también el vendedor
-    expect(await nombres(encargadoVid)).toEqual(['Luis']);
-    expect(await nombres(encargadoAcc)).toEqual(['Ana']);
+    expect(await nombres(vendedorVid)).toEqual(['Ana', 'Luis']);
+    expect(await nombres(encargadoVid)).toEqual(['Ana', 'Luis']);
+    expect((await listarPromotoresParaVenta(env, encargadoAcc)).find((p) => p.cedula === LUIS.cedula)?.id).toBe(luis.id);
+    await expect(crearPromotor(env, encargadoAcc, LUIS)).rejects.toMatchObject({ status: 409, codigo: 'promotor_repetido' });
   });
 
-  it('el administrador elige el local; sin elegir ve todos', async () => {
+  it('el administrador ve el mismo directorio con un local seleccionado o en Todos', async () => {
     await crearPromotor(env, encargadoVid, LUIS);
     await crearPromotor(env, encargadoAcc, ANA);
-    expect(await nombres(admin, vidrios)).toEqual(['Luis']);
-    expect(await nombres(admin, accesorios)).toEqual(['Ana']);
-    expect((await nombres(admin)).sort()).toEqual(['Ana', 'Luis']);
+    for (const local of [vidrios, accesorios, servicio, controles]) {
+      expect(await nombres(admin, local)).toEqual(['Ana', 'Luis']);
+    }
+    expect(await nombres(admin)).toEqual(['Ana', 'Luis']);
   });
 
-  it('el administrador puede registrar a un promotor en un local concreto con local_id', async () => {
-    await crearPromotor(env, admin, { ...LUIS, local_id: accesorios });
+  it('el directorio de Ventas incluye fichas más allá de las primeras 500', async () => {
+    await env.DB.prepare(`
+      WITH RECURSIVE fichas(numero) AS (SELECT 1 UNION ALL SELECT numero + 1 FROM fichas WHERE numero < 501)
+      INSERT INTO promotores (id, cedula, nombre, apellido)
+      SELECT 'p-' || numero, 'V-' || (10000000 + numero), 'Promotor ' || printf('%03d', numero), 'Prueba'
+      FROM fichas
+    `).run();
+    const registrados = await listarPromotoresParaVenta(env, encargadoAcc, accesorios);
+    expect(registrados).toHaveLength(501);
+    expect(registrados.at(-1)?.id).toBe('p-501');
+  });
+
+  it('una ficha de la versión anterior aparece en ambos locales aunque tenga un solo vínculo', async () => {
+    const luis = await crearPromotor(env, admin, { ...LUIS, local_id: accesorios });
+    await env.DB.prepare('INSERT OR IGNORE INTO promotor_locales (promotor_id, local_id) VALUES (?, ?)').bind(luis.id, accesorios).run();
     expect(await nombres(encargadoAcc)).toEqual(['Luis']);
-    expect(await nombres(vendedorVid)).toEqual([]);
+    expect(await nombres(vendedorVid)).toEqual(['Luis']);
   });
 
   it('un encargado no puede registrar promotores en el local de otro', async () => {
@@ -65,9 +80,7 @@ describe('promotores por local', () => {
     expect(await nombres(admin)).toEqual([]);
   });
 
-  it('vender en otro local con la cédula de un promotor lo agrega también a la lista de ese local', async () => {
-    await crearPromotor(env, encargadoVid, LUIS);
-    expect(await nombres(encargadoAcc)).toEqual([]);
+  it('el promotor creado al cobrar se comparte y su comisión queda en el local de la venta', async () => {
     await env.DB.prepare("INSERT INTO inventario_local (local_id, producto_id, stock_actual, stock_minimo) VALUES (?, ?, 5, 0)").bind(accesorios, PRODUCTO).run();
     const vendedorAcc = await sesionDe(await crearUsuarioDePrueba(env, { rol: 'vendedor', localId: accesorios, nombre: 'Vico Acc', clave: 'Clave-vendedor-accesorios-123' }));
     const aut = await autorizarPrecio(env, vendedorAcc, { local_id: accesorios, promotor: LUIS, lineas: [{ producto_id: PRODUCTO, precio: 15 }] });
@@ -89,11 +102,14 @@ describe('promotores por local', () => {
     };
     await guardarVenta(env, vendedorAcc, nueva);
     expect(await nombres(encargadoAcc)).toEqual(['Luis']);
-    expect(await nombres(vendedorVid)).toEqual(['Luis']); // sigue en Vidrios
+    expect(await nombres(vendedorVid)).toEqual(['Luis']);
+    expect(await listarPromotores(env, encargadoAcc)).toMatchObject([{ comision_pendiente: 3 }]);
+    expect(await listarPromotores(env, encargadoVid)).toMatchObject([{ comision_pendiente: 0 }]);
+    expect(await env.DB.prepare("SELECT version FROM cambios WHERE tabla = 'promotores' AND local_id = ''").first('version')).toBe(1);
   });
 
   it('el técnico y el contador no pueden pedir la lista', async () => {
-    await expect(listarPromotoresDelLocal(env, tecnico)).rejects.toMatchObject({ status: 403 });
-    await expect(listarPromotoresDelLocal(env, contador)).rejects.toMatchObject({ status: 403 });
+    await expect(listarPromotoresParaVenta(env, tecnico)).rejects.toMatchObject({ status: 403 });
+    await expect(listarPromotoresParaVenta(env, contador)).rejects.toMatchObject({ status: 403 });
   });
 });

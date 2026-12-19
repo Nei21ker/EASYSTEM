@@ -8,7 +8,7 @@ import {
 } from '../authz';
 import type { Entorno } from '../entorno';
 import { ErrorApi } from '../errores';
-import { MENSAJE_LOCAL_SOLO_GERENCIA, puedeAsignarseALocal } from '../../lib/constantes-locales';
+import { MENSAJE_LOCAL_SOLO_GERENCIA, SUPERVISOR_PANTALLAS_ID, puedeAsignarseALocal } from '../../lib/constantes-locales';
 import { hashearClave, verificarClave } from '../password';
 import { ahoraISO, nuevoId } from '../util';
 
@@ -36,6 +36,7 @@ export interface UsuarioSistema {
 }
 
 const sinPermiso = (mensaje: string) => new ErrorApi(403, mensaje, 'sin_permiso');
+const cargoReservado = (rol: Rol): boolean => rol === 'supervisor' || rol === 'encargado' || rol === 'vendedor';
 
 /** Administrador o gerente. El gerente solo opera mientras algún local tenga la suscripción vigente (catalogo_accesible). */
 async function exigirGestion(env: Entorno, actor: Sesion, mensaje: string): Promise<void> {
@@ -74,8 +75,8 @@ export async function crearUsuario(
   datos: { email: string; nombre: string; clave: string; rol: Rol; localId: string | null }
 ): Promise<string> {
   await exigirGestion(env, actor, 'Solo un administrador o gerente puede crear usuarios.');
-  if (!rolesAsignables(actor.rol).includes(datos.rol)) {
-    throw sinPermiso(actor.rol === 'gerente' ? 'Un gerente solo puede crear supervisores, encargados, vendedores, técnicos y contadores.' : 'No puedes crear usuarios con ese rol.');
+  if (!rolesAsignables(actor.rol).includes(datos.rol) || cargoReservado(datos.rol)) {
+    throw sinPermiso('No puedes crear usuarios con ese rol.');
   }
   const localId = esSinLocal(datos.rol) ? null : datos.localId;
   if (!esSinLocal(datos.rol)) {
@@ -103,12 +104,19 @@ export async function actualizarUsuario(
   if (id === actor.userId && (cambiaRol || cambiaEstado)) throw sinPermiso('No puedes cambiar tu propio rol ni tu propio estado.');
   // Cada quien puede corregir su propio nombre y correo (su rol y su estado no: eso se comprobó arriba)
   if (id !== actor.userId && !puedeGestionarUsuario(actor.rol, objetivo.rol)) throw sinPermiso('No tienes permiso para modificar a este usuario.');
-  if (cambios.rol && !rolesAsignables(actor.rol).includes(cambios.rol)) throw sinPermiso('No puedes asignar ese rol.');
+  if (cambiaRol && cambios.rol &&
+      (!rolesAsignables(actor.rol).includes(cambios.rol) ||
+       (cargoReservado(cambios.rol) && !(cambios.rol === 'supervisor' && id === SUPERVISOR_PANTALLAS_ID)))) {
+    throw sinPermiso('No puedes asignar ese rol.');
+  }
   if (cambios.status && cambios.status !== 'active' && cambios.status !== 'inactive') throw new ErrorApi(400, 'Estado de usuario inválido.');
 
   const rolFinal = cambios.rol ?? objetivo.rol;
   let localFinal: string | null;
-  if (esSinLocal(rolFinal)) {
+  if (rolFinal === 'utility' && objetivo.rol === 'utility') {
+    // El formulario de datos personales no altera una asignación existente de Utility.
+    localFinal = objetivo.local_id;
+  } else if (esSinLocal(rolFinal)) {
     localFinal = null;
   } else {
     localFinal = cambios.localId !== undefined ? cambios.localId : objetivo.local_id;

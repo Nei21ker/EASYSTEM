@@ -12,9 +12,12 @@
 import { alcanceDe, condicionAlcance, esGerencia, localAccesible, type Sesion } from '../authz';
 import { sentenciasCambio } from '../cambios';
 import type { Entorno } from '../entorno';
+import { offsetHistorialMovimientos, terminosBusquedaMovimientos, type FiltroHistorialMovimientos } from '../../utils/movimientos';
 import { ErrorApi } from '../errores';
 import { ahoraISO, limiteSeguro, nuevoId } from '../util';
-import { construirCodigoUnidad } from '../../utils/codigos';
+import { construirCodigoUnidad, esCodigoUnidad } from '../../utils/codigos';
+import { nombreConSede } from '../../utils/local';
+import { detalleUnidadDeOtroLocal } from '../../utils/unidadesVenta';
 import type { MovimientoInventario, TipoMovimiento, TipoMovimientoManual, UnidadProducto } from '../../types/database.types';
 
 /** Quién y por qué se botaron piezas de un producto por cantidad (se guarda en `mermas`, junto al movimiento BAJA). */
@@ -40,13 +43,16 @@ export type SentenciasExtra = (resultados: ResultadoMovimiento[]) => D1PreparedS
 
 export interface EntradaMovimiento {
   productoId: string;
-  /** BAJA solo para productos por cantidad (con su `merma`) */
+  /** BAJA solo para productos por cantidad. */
   tipo: TipoMovimientoEntrada;
-  /** Obligatoria en una BAJA */
+  /** Obligatoria en una BAJA salvo para una corrección de inventario. */
   merma?: DatosMerma;
+  ajusteInventario?: boolean;
   cantidad: number;
   localId: string;
   motivo?: string;
+  /** Fecha comercial de una venta de caja guardada sin conexión. */
+  fecha?: string;
   /** Unidades concretas que se mueven (escaneadas en una venta, o devueltas en una entrada). El resto lo completa el sistema. */
   unidadCodigos?: string[];
 }
@@ -58,7 +64,7 @@ export interface ResultadoMovimiento {
 }
 
 export type MovimientoConProducto = MovimientoInventario & {
-  producto?: { nombre: string; codigo_barras: string } | null;
+  producto?: { nombre: string; codigo_barras: string; referencia?: string | null } | null;
   local?: { nombre: string } | null;
 };
 
@@ -98,7 +104,7 @@ function validarEntradas(entradas: EntradaMovimiento[]): void {
   if (unidades > MAX_UNIDADES) throw new ErrorApi(400, `Son demasiadas unidades para una sola petición (máximo ${MAX_UNIDADES}).`, 'lote_grande');
 }
 
-async function validarPermisos(env: Entorno, sesion: Sesion, entradas: EntradaMovimiento[], origenValidado?: string): Promise<void> {
+async function validarPermisos(env: Entorno, sesion: Sesion, entradas: EntradaMovimiento[], origenValidado?: string | ReadonlySet<string>): Promise<void> {
   if (entradas.some((e) => esEntradaStock(e.tipo) || e.tipo === 'CAMBIO_SALIDA') && !esGerencia(sesion.rol)) {
     throw new ErrorApi(403, 'Tu rol no puede registrar entradas de inventario.', 'sin_permiso');
   }
@@ -106,15 +112,15 @@ async function validarPermisos(env: Entorno, sesion: Sesion, entradas: EntradaMo
     throw new ErrorApi(403, 'Solo el administrador, el gerente o el encargado pueden dar de baja mercancía.', 'sin_permiso');
   }
   for (const localId of new Set(entradas.map((e) => e.localId))) {
-    if (localId === origenValidado) continue;
+    if (typeof origenValidado === 'string' ? localId === origenValidado : origenValidado?.has(localId)) continue;
     if (!(await localAccesible(env, sesion, localId))) throw new ErrorApi(403, 'No tienes acceso a ese local.', 'sin_permiso');
   }
 }
 
 /** Registra uno o varios movimientos en UN lote atómico (todo o nada). Devuelve, por movimiento, TODAS sus unidades. */
-export async function registrarMovimientos(env: Entorno, sesion: Sesion, entradas: EntradaMovimiento[], extra?: SentenciasExtra, origenValidado?: string): Promise<ResultadoMovimiento[]> {
+export async function registrarMovimientos(env: Entorno, sesion: Sesion, entradas: EntradaMovimiento[], extra?: SentenciasExtra, origenValidado?: string | ReadonlySet<string>): Promise<ResultadoMovimiento[]> {
   validarEntradas(entradas);
-  // Solo el servicio de repuestos delega un origen tras comprobar acceso a la orden y la política por categoría.
+  // Repuestos y Cashea pueden delegar orígenes que sus servicios ya verificaron.
   await validarPermisos(env, sesion, entradas, origenValidado);
 
   // Con dos ventas simultáneas "por orden de llegada" pueden elegir la misma unidad: la segunda aborta y se vuelve a elegir
@@ -133,7 +139,23 @@ export async function registrarMovimiento(env: Entorno, sesion: Sesion, entrada:
   return (await registrarMovimientos(env, sesion, [entrada]))[0];
 }
 
-async function aplicar(env: Entorno, sesion: Sesion, entradas: EntradaMovimiento[], extra?: SentenciasExtra): Promise<ResultadoMovimiento[]> {
+interface AltaConEntrada {
+  producto: { id: string; nombre: string; prefijo_codigo: string };
+  sentencias: D1PreparedStatement[];
+}
+
+/** Crea un producto con su primera entrada de unidades y las escrituras asociadas en un solo lote. */
+export async function registrarEntradaProductoNuevo(
+  env: Entorno, sesion: Sesion, alta: AltaConEntrada, datos: Omit<EntradaMovimiento, 'productoId' | 'tipo' | 'unidadCodigos'>,
+  extra: SentenciasExtra,
+) {
+  const entradas: EntradaMovimiento[] = [{ ...datos, productoId: alta.producto.id, tipo: 'CAMBIO_ENTRADA' }];
+  validarEntradas(entradas);
+  await validarPermisos(env, sesion, entradas);
+  return (await aplicar(env, sesion, entradas, extra, alta))[0];
+}
+
+async function aplicar(env: Entorno, sesion: Sesion, entradas: EntradaMovimiento[], extra?: SentenciasExtra, alta?: AltaConEntrada): Promise<ResultadoMovimiento[]> {
   const db = env.DB;
 
   // 1. Productos (existencia y nombre para los mensajes)
@@ -141,7 +163,11 @@ async function aplicar(env: Entorno, sesion: Sesion, entradas: EntradaMovimiento
   const nombres = new Map<string, string>();
   const prefijos = new Map<string, string>();
   const porCantidad = new Set<string>();
-  for (const tramo of tramos(idsProducto)) {
+  if (alta) {
+    nombres.set(alta.producto.id, alta.producto.nombre);
+    prefijos.set(alta.producto.id, alta.producto.prefijo_codigo);
+  }
+  for (const tramo of tramos(idsProducto.filter(id => id !== alta?.producto.id))) {
     const filas = await db
       .prepare(`SELECT id, nombre, prefijo_codigo, control_por_cantidad FROM productos WHERE id IN (${marcas(tramo.length)})`)
       .bind(...tramo)
@@ -157,7 +183,7 @@ async function aplicar(env: Entorno, sesion: Sesion, entradas: EntradaMovimiento
     if (porCantidad.has(e.productoId) && e.unidadCodigos?.length) {
       throw new ErrorApi(400, `"${nombres.get(e.productoId)}" se controla por cantidad: no tiene códigos por pieza.`, 'datos_invalidos');
     }
-    if (e.tipo === 'BAJA' && (!porCantidad.has(e.productoId) || !e.merma)) {
+    if (e.tipo === 'BAJA' && (!porCantidad.has(e.productoId) || (!e.merma && !e.ajusteInventario))) {
       throw new ErrorApi(400, `"${nombres.get(e.productoId)}" lleva código por pieza: se da de baja escaneando su etiqueta (Mercancía → Descargo).`, 'datos_invalidos');
     }
   }
@@ -185,7 +211,8 @@ async function aplicar(env: Entorno, sesion: Sesion, entradas: EntradaMovimiento
   }
   const colas = new Map<string, string[]>();
   for (const localId of new Set(entradas.filter((e) => esSalidaStock(e.tipo)).map((e) => e.localId))) {
-    const productos = [...new Set(entradas.filter((e) => esSalidaStock(e.tipo) && e.localId === localId && !porCantidad.has(e.productoId)).map((e) => e.productoId))];
+    const productos = [...new Set(entradas.filter((e) => esSalidaStock(e.tipo) && e.localId === localId &&
+      !porCantidad.has(e.productoId) && e.cantidad > (e.unidadCodigos?.length ?? 0)).map((e) => e.productoId))];
     for (const tramo of tramos(productos)) {
       const filas = await db
         .prepare(`SELECT codigo, estado, producto_id, local_id FROM unidades_producto WHERE local_id = ? AND estado = 'DISPONIBLE' AND producto_id IN (${marcas(tramo.length)}) ORDER BY created_at, rowid`)
@@ -220,7 +247,7 @@ async function aplicar(env: Entorno, sesion: Sesion, entradas: EntradaMovimiento
 
   // 5. Se simula cada movimiento en orden y se arman las sentencias
   const ahora = ahoraISO();
-  const sentencias: D1PreparedStatement[] = [];
+  const sentencias: D1PreparedStatement[] = [...(alta?.sentencias ?? [])];
   const resultados: ResultadoMovimiento[] = [];
   for (const e of entradas) {
     const k = clave(e.productoId, e.localId);
@@ -263,7 +290,7 @@ async function aplicar(env: Entorno, sesion: Sesion, entradas: EntradaMovimiento
       for (const codigo of indicadasMov) {
         const u = unidades.get(codigo);
         if (!u || u.estado !== 'DISPONIBLE' || u.producto_id !== e.productoId || u.local_id !== e.localId) {
-          throw new ErrorApi(409, MSG_NO_DISPONIBLE, 'unidad_no_disponible');
+          throw new ErrorApi(409, `La pieza ${codigo} de «${nombre}» ya no está disponible en el local indicado.`, 'unidad_no_disponible');
         }
         u.estado = 'VENDIDA';
         codigos.push(codigo);
@@ -279,7 +306,7 @@ async function aplicar(env: Entorno, sesion: Sesion, entradas: EntradaMovimiento
       }
       for (const codigo of codigos) {
         // Sin filtro por estado a propósito: si otra venta ya se llevó la unidad, el trigger aborta TODO el lote
-        sentenciasUnidades.push(db.prepare("UPDATE unidades_producto SET estado = 'VENDIDA', vendida_en = ? WHERE codigo = ?").bind(ahora, codigo));
+        sentenciasUnidades.push(db.prepare("UPDATE unidades_producto SET estado = 'VENDIDA', vendida_en = ? WHERE codigo = ?").bind(e.fecha ?? ahora, codigo));
       }
       stock.set(k, disponible - e.cantidad);
     } else {
@@ -291,7 +318,7 @@ async function aplicar(env: Entorno, sesion: Sesion, entradas: EntradaMovimiento
       producto_id: e.productoId,
       tipo: tipoGuardado(e.tipo),
       cantidad: e.cantidad,
-      fecha: ahora,
+      fecha: e.fecha ?? ahora,
       motivo: e.motivo ?? null,
       local_id: e.localId,
       unidad_codigos: codigos,
@@ -317,11 +344,11 @@ async function aplicar(env: Entorno, sesion: Sesion, entradas: EntradaMovimiento
     resultados.push({ movimiento, unidadCodigos: codigos });
   }
 
-  const tablasCambio = entradas.some((e) => e.tipo === 'BAJA') ? ['movimientos_inventario', 'inventario_local', 'unidades_producto', 'mermas'] : ['movimientos_inventario', 'inventario_local', 'unidades_producto'];
+  const tablasCambio = ['movimientos_inventario', 'inventario_local', 'unidades_producto'];
+  if (entradas.some((e) => e.tipo === 'BAJA' && e.merma)) tablasCambio.push('mermas');
   for (const localId of new Set(entradas.map((e) => e.localId))) {
     sentencias.push(...sentenciasCambio(db, tablasCambio, localId));
   }
-  sentencias.push(...sentenciasCambio(db, ['productos'], null));
   if (extra) sentencias.push(...extra(resultados));
 
   try {
@@ -340,21 +367,37 @@ async function aplicar(env: Entorno, sesion: Sesion, entradas: EntradaMovimiento
 }
 
 // --- Lectura ----------------------------------------------------------------------------------------------------------
-export async function listarMovimientos(env: Entorno, sesion: Sesion, limite = 100, localId?: string): Promise<MovimientoConProducto[]> {
+const TEXTO_PRODUCTO = "coalesce(p.nombre, '') || ' ' || coalesce(p.referencia, '') || ' ' || coalesce(p.codigo_barras, '')";
+// lower() de SQLite solo pliega ASCII. Sustituimos las letras del catálogo en español antes de pasarlo a minúsculas.
+const BUSQUEDA_PRODUCTO = `lower(${['aáÁ', 'eéÉ', 'iíÍ', 'oóÓ', 'uúÚüÜ', 'nñÑ'].reduce((texto, [base, ...variantes]) =>
+  variantes.reduce((sql, variante) => `replace(${sql}, '${variante}', '${base}')`, texto), TEXTO_PRODUCTO)})`;
+
+export async function listarMovimientos(env: Entorno, sesion: Sesion, limite = 100, localId?: string, filtros: FiltroHistorialMovimientos = {}): Promise<MovimientoConProducto[]> {
   const alcance = await alcanceDe(env, sesion, localId);
   const { sql, valores } = condicionAlcance(alcance, 'm.local_id');
+  const condiciones = [sql];
+  const parametros = [...valores];
+  if (filtros.tipo === 'TRASLADOS') condiciones.push("m.tipo IN ('TRASLADO_SALIDA', 'TRASLADO_ENTRADA', 'BAJA')");
+  else if (filtros.tipo) {
+    condiciones.push('m.tipo = ?');
+    parametros.push(filtros.tipo);
+  }
+  for (const termino of terminosBusquedaMovimientos(filtros.buscar)) {
+    condiciones.push(`instr(${BUSQUEDA_PRODUCTO} || ' ' || lower(coalesce(m.unidad_codigos, '')), ?) > 0`);
+    parametros.push(termino);
+  }
   const filas = await env.DB
     .prepare(
       `SELECT m.id, m.producto_id, m.tipo, m.cantidad, m.fecha, m.motivo, m.local_id, m.unidad_codigos,
-              p.nombre AS producto_nombre, p.codigo_barras AS producto_codigo, l.nombre AS local_nombre
+              p.nombre AS producto_nombre, p.codigo_barras AS producto_codigo, p.referencia AS producto_referencia, l.nombre AS local_nombre
        FROM movimientos_inventario m
        LEFT JOIN productos p ON p.id = m.producto_id
        LEFT JOIN locales l ON l.id = m.local_id
-       WHERE ${sql}
+       WHERE ${condiciones.join(' AND ')}
        ORDER BY m.fecha DESC, m.rowid DESC
-       LIMIT ?`
+       LIMIT ? OFFSET ?`
     )
-    .bind(...valores, limiteSeguro(limite, 100, 2000))
+    .bind(...parametros, limiteSeguro(limite, 100, 2000), offsetHistorialMovimientos(filtros.offset))
     .all<Record<string, unknown>>();
   return filas.results.map((f) => ({
     id: f.id as string,
@@ -365,7 +408,7 @@ export async function listarMovimientos(env: Entorno, sesion: Sesion, limite = 1
     motivo: (f.motivo as string | null) ?? null,
     local_id: f.local_id as string,
     unidad_codigos: f.unidad_codigos ? (JSON.parse(f.unidad_codigos as string) as string[]) : null,
-    producto: f.producto_nombre ? { nombre: f.producto_nombre as string, codigo_barras: f.producto_codigo as string } : null,
+    producto: f.producto_nombre ? { nombre: f.producto_nombre as string, codigo_barras: f.producto_codigo as string, referencia: f.producto_referencia as string | null } : null,
     local: f.local_nombre ? { nombre: f.local_nombre as string } : null,
   }));
 }
@@ -373,7 +416,7 @@ export async function listarMovimientos(env: Entorno, sesion: Sesion, limite = 1
 export async function listarUnidades(
   env: Entorno,
   sesion: Sesion,
-  filtro: { productoId?: string; estado?: UnidadProducto['estado']; sinImprimir?: boolean; codigos?: string[]; localId?: string } = {}
+  filtro: { productoId?: string; estado?: UnidadProducto['estado']; sinBajas?: boolean; sinImprimir?: boolean; codigos?: string[]; localId?: string; desdeCodigo?: string; limite?: number } = {}
 ): Promise<UnidadProducto[]> {
   const alcance = await alcanceDe(env, sesion, filtro.localId);
   const { sql, valores } = condicionAlcance(alcance, 'local_id');
@@ -387,6 +430,8 @@ export async function listarUnidades(
     condiciones.push('estado = ?');
     params.push(filtro.estado);
   }
+  if (filtro.sinBajas) condiciones.push("estado <> 'BAJA'");
+  if (filtro.estado === 'BAJA') condiciones.push('baja_en IS NOT NULL');
   if (filtro.sinImprimir) condiciones.push('impresa_en IS NULL');
   if (filtro.codigos) {
     if (filtro.codigos.length === 0) return [];
@@ -394,18 +439,43 @@ export async function listarUnidades(
     condiciones.push(`codigo IN (${marcas(filtro.codigos.length)})`);
     params.push(...filtro.codigos);
   }
+  if (filtro.desdeCodigo !== undefined) {
+    condiciones.push('codigo > ?');
+    params.push(filtro.desdeCodigo);
+  }
+  const porCodigo = filtro.desdeCodigo !== undefined;
+  const orden = porCodigo ? 'codigo' : filtro.estado === 'BAJA' ? 'baja_en DESC, rowid DESC' : 'created_at, rowid';
+  const maximo = porCodigo ? 2000 : 5000;
+  const limite = filtro.limite && Number.isSafeInteger(filtro.limite) && filtro.limite > 0 ? Math.min(filtro.limite, maximo) : maximo;
   const filas = await env.DB
-    .prepare(`SELECT * FROM unidades_producto WHERE ${condiciones.join(' AND ')} ORDER BY created_at, rowid LIMIT 5000`)
+    .prepare(`SELECT * FROM unidades_producto WHERE ${condiciones.join(' AND ')} ORDER BY ${orden} LIMIT ${limite}`)
     .bind(...params)
     .all<UnidadProducto>();
   return filas.results;
 }
 
 /** La unidad con ese código, solo si pertenece a un local al que el usuario accede. */
-export async function obtenerUnidadPorCodigo(env: Entorno, sesion: Sesion, codigo: string): Promise<UnidadProducto | null> {
+export async function obtenerUnidadPorCodigo(env: Entorno, sesion: Sesion, codigo: string, ubicar = false): Promise<UnidadProducto | null> {
   const alcance = await alcanceDe(env, sesion);
-  const { sql, valores } = condicionAlcance(alcance, 'local_id');
-  return env.DB.prepare(`SELECT * FROM unidades_producto WHERE codigo = ? AND ${sql}`).bind(codigo, ...valores).first<UnidadProducto>();
+  const { sql, valores } = condicionAlcance(alcance, 'u.local_id');
+  const fila = await env.DB.prepare(
+    `SELECT u.*, p.precio_venta, p.moneda_precio, p.precio_bs, l.nombre AS nombre_local, l.sede AS sede_local
+     FROM unidades_producto u JOIN productos p ON p.id = u.producto_id
+     JOIN locales l ON l.id = u.local_id WHERE u.codigo = ? AND ${sql}`
+  ).bind(codigo, ...valores).first<UnidadProducto & NonNullable<UnidadProducto['precio_catalogo']> & { nombre_local: string; sede_local: string | null }>();
+  if (fila) {
+    const { precio_venta, moneda_precio, precio_bs, nombre_local, sede_local, ...unidad } = fila;
+    const ubicacion = ubicar ? { local_nombre: nombreConSede({ nombre: nombre_local, sede: sede_local }) } : {};
+    return { ...unidad, ...ubicacion, precio_catalogo: { precio_venta, moneda_precio, precio_bs } };
+  }
+  if (ubicar && esCodigoUnidad(codigo)) {
+    // Una etiqueta exacta permite orientar hacia el stock disponible, sin entregar la unidad ni su historial.
+    const local = await env.DB.prepare(`SELECT l.nombre, l.sede FROM unidades_producto u
+      JOIN locales l ON l.id = u.local_id WHERE u.codigo = ? AND u.estado = 'DISPONIBLE'`)
+      .bind(codigo).first<{ nombre: string; sede: string | null }>();
+    if (local) throw new ErrorApi(409, detalleUnidadDeOtroLocal(codigo, nombreConSede(local)), 'unidad_otro_local');
+  }
+  return null;
 }
 
 /**

@@ -3,8 +3,8 @@ import { crearEntornoDePrueba, crearUsuarioDePrueba, IDS_LOCALES, peticionComo, 
 import { cargarSesion, type Sesion } from '../../src/server/authz';
 import { ErrorApi } from '../../src/server/errores';
 import { actualizarUsuario, crearUsuario } from '../../src/server/servicios/usuarios';
-import { actualizarOrden, crearOrden, listarTecnicosDeLocal } from '../../src/server/servicios/ordenes';
-import { LOCAL_PANTALLAS_ID } from '../../src/lib/constantes-locales';
+import { crearOrden } from '../../src/server/servicios/ordenes';
+import { LOCAL_PANTALLAS_ID, SUPERVISOR_PANTALLAS_ID } from '../../src/lib/constantes-locales';
 
 const env = crearEntornoDePrueba();
 const ORIGEN = IDS_LOCALES.servicio;
@@ -144,12 +144,12 @@ describe('Local de pantallas: lo opera la gerencia, con su propio servicio técn
     encargado = await crearUsuarioDePrueba(env, { rol: 'encargado', localId: IDS_LOCALES.vidrios });
   });
 
-  async function rechazo(promesa: Promise<unknown>, texto = /solo la gerencia/): Promise<void> {
+  async function rechazo(promesa: Promise<unknown>, texto = /solo lo operan/, status = 400): Promise<void> {
     try {
       await promesa;
     } catch (err) {
       expect(err).toBeInstanceOf(ErrorApi);
-      expect((err as ErrorApi).status).toBe(400);
+      expect((err as ErrorApi).status).toBe(status);
       expect((err as ErrorApi).message).toMatch(texto);
       return;
     }
@@ -162,35 +162,32 @@ describe('Local de pantallas: lo opera la gerencia, con su propio servicio técn
     expect(await stockEn(LOCAL_PANTALLAS_ID, '1')).toEqual({ s: 3, m: 2 });
   });
 
-  it('no se puede asignar un encargado ni un vendedor a ese local (ni el administrador ni el gerente)', async () => {
-    for (const rol of ['encargado', 'vendedor'] as const) {
-      await rechazo(crearUsuario(env, await sesionDe(admin), { email: `${rol}@pantallas.com`, nombre: `Ana ${rol}`, clave: 'Clave-nueva-123', rol, localId: LOCAL_PANTALLAS_ID }));
+  it('ni el administrador ni el gerente pueden asignar técnicos al local restringido', async () => {
+    for (const actor of [admin, gerente]) {
+      await rechazo(crearUsuario(env, await sesionDe(actor), { email: 'tecnico@pantallas.com', nombre: 'Julio Técnico', clave: 'Clave-nueva-123', rol: 'tecnico', localId: LOCAL_PANTALLAS_ID }));
     }
-    await rechazo(crearUsuario(env, await sesionDe(gerente), { email: 'g@pantallas.com', nombre: 'Gina Gerencia', clave: 'Clave-nueva-123', rol: 'encargado', localId: LOCAL_PANTALLAS_ID }));
   });
 
-  it('no se puede mover a un encargado a ese local, ni dejar a un técnico allí al subirlo de rol', async () => {
+  it('no se puede asignar el local a un empleado', async () => {
     await rechazo(actualizarUsuario(env, await sesionDe(admin), encargado.id, { localId: LOCAL_PANTALLAS_ID }));
-    const tec = await crearUsuarioDePrueba(env, { rol: 'tecnico', localId: LOCAL_PANTALLAS_ID });
-    await rechazo(actualizarUsuario(env, await sesionDe(admin), tec.id, { rol: 'vendedor' }));
   });
 
-  it('los técnicos sí: se crean ahí, aparecen para asignar y la gerencia registra, asigna y avanza las órdenes', async () => {
-    const id = await crearUsuario(env, await sesionDe(gerente), { email: 'julio@pantallas.com', nombre: 'Julio Técnico', clave: 'Clave-nueva-123', rol: 'tecnico', localId: LOCAL_PANTALLAS_ID });
-    const sS = await sesionDe(supervisor);
-    expect((await listarTecnicosDeLocal(env, sS, LOCAL_PANTALLAS_ID)).map((x) => x.nombre)).toEqual(['Julio Técnico']);
-    const o = await crearOrden(env, sS, orden);
+  it('la gerencia registra órdenes y un supervisor distinto de José Antonio recibe 403', async () => {
+    const sG = await sesionDe(gerente);
+    const o = await crearOrden(env, sG, orden);
     expect(o.local_id).toBe(LOCAL_PANTALLAS_ID);
-    const a = await actualizarOrden(env, sS, o.id, { tecnico_id: id, estado: 'en_reparacion' });
-    expect(a).toMatchObject({ tecnico_id: id, tecnico_nombre: 'Julio Técnico', estado: 'en_reparacion' });
+    await rechazo(crearOrden(env, await sesionDe(supervisor), orden), /acceso|permiso/, 403);
   });
 
-  it('administrador, gerente y supervisor ven el local entre sus locales', async () => {
-    for (const u of [admin, gerente, supervisor]) {
-      const { alcanceDe } = await import('../../src/server/authz');
-      const alcance = await alcanceDe(env, await sesionDe(u));
-      // El administrador ve todo; gerente y supervisor, los locales vigentes (entre ellos el de pantallas)
+  it('el alcance de Pantallas exige gerencia o la cuenta de José Antonio', async () => {
+    const { alcanceDe, localAccesible } = await import('../../src/server/authz');
+    const otroSupervisor = await sesionDe(supervisor);
+    for (const sesion of [await sesionDe(admin), await sesionDe(gerente), { ...otroSupervisor, userId: SUPERVISOR_PANTALLAS_ID }]) {
+      const alcance = await alcanceDe(env, sesion);
       expect(alcance.tipo === 'todos' || alcance.ids.includes(LOCAL_PANTALLAS_ID)).toBe(true);
     }
+    const utility = { ...otroSupervisor, rol: 'utility' as const };
+    expect(await localAccesible(env, utility, LOCAL_PANTALLAS_ID)).toBe(false);
+    expect(await localAccesible(env, utility, IDS_LOCALES.vidrios)).toBe(true);
   });
 });

@@ -16,7 +16,7 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
     <div>
       <h2 class="text-sm font-semibold text-slate-900 dark:text-white">Hoja de inventario físico</h2>
       <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-        Imprime lo que el sistema dice que hay en el local para contarlo a mano y anotar las diferencias. No incluye piezas en tránsito ni dadas de baja.
+        Imprime una hoja del local para anotar el conteo físico de cada producto.
       </p>
     </div>
 
@@ -55,7 +55,7 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
       </button>
       <button id="iv-actualizar" type="button" class="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">Actualizar cifras</button>
     </div>
-    <p class="text-xs text-slate-500 dark:text-slate-400">La hoja se arma con las existencias del momento en que pulsas imprimir. Para guardarla como PDF, elige "Guardar como PDF" en la ventana de impresión.</p>
+    <p class="text-xs text-slate-500 dark:text-slate-400">Para guardarla como PDF, elige "Guardar como PDF" en la ventana de impresión.</p>
   </section>
 </div>
 
@@ -181,7 +181,7 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
     mostrarExistencias = esGlobal(contexto.sesion.rol);
     $('iv-modo-pieza').classList.toggle('hidden', !mostrarExistencias);
     locales = lista;
-    if (veTodosLosLocales(contexto.sesion.rol)) {
+    if (veTodosLosLocales(contexto.sesion.rol, contexto.sesion.local_id)) {
       $('iv-bloque-local').classList.remove('hidden');
       const select = $<HTMLSelectElement>('iv-local');
       select.innerHTML = locales.map((l) => `<option value="${escaparHtml(l.id)}">${escaparHtml(l.nombre)}</option>`).join('');

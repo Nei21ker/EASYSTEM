@@ -4,7 +4,7 @@ import { guardarVenta, listarVentas } from '../../../server/servicios/ventas';
 
 export const prerender = false;
 
-/** Historial de ventas: `?desde=&hasta=` (ISO), `?limite=`, `?localId=`. El vendedor solo recibe las suyas. */
+/** Historial de ventas. Con `?codigoUnidad=` busca la última venta de la pieza, en cualquier fecha. */
 export const GET = conSesion(({ env, sesion, request }) => {
   const q = new URL(request.url).searchParams;
   return listarVentas(env, sesion, {
@@ -12,6 +12,8 @@ export const GET = conSesion(({ env, sesion, request }) => {
     hasta: q.get('hasta') ?? undefined,
     limite: q.get('limite') ? Number(q.get('limite')) : undefined,
     localId: q.get('localId') ?? undefined,
+    codigoUnidad: q.get('codigoUnidad') ?? undefined,
+    soloCashea: q.get('soloCashea') === '1',
   });
 });
 

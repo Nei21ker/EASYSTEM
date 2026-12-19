@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FORMATOS_ETIQUETA, htmlEtiqueta, TEXTO_BAJO_QR } from '../../src/utils/etiquetas';
 import { ajustarNombre, nombreArchivoEtiqueta, partirEnLineas, svgEtiqueta, DPI_IMAGEN } from '../../src/utils/etiquetaImagen';
 
@@ -107,7 +107,27 @@ describe('nombreArchivoEtiqueta', () => {
   });
 });
 
-import { construirPdfDeJpegs } from '../../src/utils/etiquetaImagen';
+import { construirPdfDeJpegs, etiquetasComoPdf } from '../../src/utils/etiquetaImagen';
+
+it('reutiliza el lienzo al generar varias páginas del PDF de etiquetas', async () => {
+  const dibujar = vi.fn();
+  const canvas = {
+    getContext: () => ({ fillRect: vi.fn(), drawImage: dibujar }),
+    toBlob: (responder: (blob: Blob) => void) => responder(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])])),
+  };
+  const crearLienzo = vi.fn(() => canvas);
+  vi.stubGlobal('document', { createElement: crearLienzo });
+  vi.stubGlobal('Image', class { async decode() {} });
+  try {
+    const etiquetas = ['SMT000186', 'SMT000187', 'SMT000188'].map((codigo) => ({ codigo, nombre: 'Control' }));
+    const pdf = await etiquetasComoPdf(etiquetas, rollo50x30);
+    expect(await pdf.text()).toContain('/Count 3');
+    expect(dibujar).toHaveBeenCalledTimes(3);
+    expect(crearLienzo).toHaveBeenCalledExactlyOnceWith('canvas');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 describe('construirPdfDeJpegs', () => {
   const jpeg = (n: number) => ({ bytes: new Uint8Array([0xff, 0xd8, n, 0xff, 0xd9]), ancho: 591, alto: 354 });

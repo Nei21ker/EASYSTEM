@@ -24,6 +24,7 @@
 </section>
 
 <script>
+  import { esGerencia, type Rol } from '../../lib/auth';
   import * as inventoryService from '../../lib/inventoryService';
   import { alCambiarDatos } from '../../lib/realtime';
   import { formatearFecha } from '../../utils/format';
@@ -38,14 +39,14 @@
   const error = $('lp-error');
   let promotores: PromotorResumen[] = [];
   let abiertos: Pendiente[] = [];
-  let rol = '';
+  let rol: Rol | null = null;
   let localId: string | null | undefined;
   let buscar = '';
 
   // Quién puede cerrar qué (el servidor lo vuelve a exigir)
   const esGlobalRol = () => rol === 'administrador' || rol === 'gerente';
-  const puedePagar = (p: Pendiente) => (p.tipo === 'MERCANCIA' ? esGlobalRol() || rol === 'encargado' || rol === 'supervisor' : esGlobalRol() || rol === 'contador');
-  const puedeAnular = (p: Pendiente) => (p.tipo === 'MERCANCIA' ? esGlobalRol() || rol === 'encargado' || rol === 'supervisor' : esGlobalRol());
+  const puedePagar = (p: Pendiente) => (p.tipo === 'MERCANCIA' ? esGerencia(rol) : esGlobalRol() || rol === 'contador');
+  const puedeAnular = (p: Pendiente) => (p.tipo === 'MERCANCIA' ? esGerencia(rol) : esGlobalRol());
 
   const claseBoton = 'rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition';
   const botonPagar = `${claseBoton} border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-700 dark:text-emerald-300 dark:hover:bg-emerald-500/10`;

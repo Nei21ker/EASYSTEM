@@ -5,7 +5,7 @@
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
   "preview_urls": false,
-  "triggers": { "crons": ["0 12-14 * * *"] },
+  "triggers": { "crons": ["0,10,30 10 * * *", "0 11-12 * * *", "0 21-23 * * MON-FRI", "0 0 * * TUE-SAT"] },
   "d1_databases": [
     {
       "binding": "DB",
@@ -19,6 +19,7 @@
     { "binding": "FOTOS_PRIVADAS", "bucket_name": "easystem-fotos-privadas" }
   ],
   "vars": {
+    "CLOUDFLARE_ACCOUNT_ID": "efb582cfa1b7905cc09e90be25b06881",
     "URL_FOTOS_PUBLICAS": "/api/archivos/publico",
     "ZONA_HORARIA": "America/Caracas"
   }

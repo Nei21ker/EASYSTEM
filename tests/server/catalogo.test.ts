@@ -8,6 +8,7 @@ import {
   obtenerProductoPorCodigo, obtenerProductoPorId, reemplazarCompatibilidadesLote,
 } from '../../src/server/servicios/catalogo';
 import { obtenerUltimaTasa, registrarTasa } from '../../src/server/servicios/tasas';
+import { obtenerPorCodigo, obtenerPorId } from '../../src/server/repos/productos';
 
 const env = crearEntornoDePrueba();
 const { accesorios, vidrios, servicio } = IDS_LOCALES;
@@ -101,6 +102,52 @@ describe('crear, editar y eliminar productos', () => {
 });
 
 describe('listarProductos', () => {
+  it('buscar un producto examina solo su inventario permitido y sus compatibilidades', async () => {
+    const a = await sesionDe(admin);
+    const producto = await crearProducto(env, a, forro);
+    const compatible = await modelo('Apple', 'iPhone 11');
+    await establecerCompatibilidades(env, a, producto.id, [compatible]);
+    await entrada(producto.id, accesorios, 3);
+    await entrada(producto.id, vidrios, 5);
+    for (let i = 0; i < 12; i++) {
+      const otro = await crearProducto(env, a, { ...forro, codigo_barras: `20000000001${String(i).padStart(2, '0')}`, nombre: `Cable ${i}` });
+      await establecerCompatibilidades(env, a, otro.id, [compatible]);
+      await entrada(otro.id, accesorios, 1);
+    }
+    const filasPorConsulta: number[] = [];
+    const entorno = {
+      ...env,
+      DB: {
+        prepare(sql: string) {
+          const registrar = (sentencia: D1PreparedStatement) => ({
+            async all() {
+              const resultado = await sentencia.all();
+              filasPorConsulta.push(resultado.meta.rows_read);
+              return resultado;
+            },
+          });
+          const sentencia = env.DB.prepare(sql);
+          return {
+            ...registrar(sentencia),
+            bind: (...valores: unknown[]) => {
+              const enlazada = sentencia.bind(...valores);
+              return { ...registrar(enlazada), first: () => enlazada.first() };
+            },
+          };
+        },
+      } as D1Database,
+    };
+    const alcance = { tipo: 'locales' as const, ids: [accesorios] };
+    for (const leer of [() => obtenerPorCodigo(entorno, alcance, producto.codigo_barras), () => obtenerPorId(entorno, alcance, producto.id)]) {
+      filasPorConsulta.length = 0;
+      const encontrado = await leer();
+      expect(encontrado?.modelos_compatibles.map((m) => m.id)).toEqual([compatible]);
+      expect(encontrado?.inventario.map((i) => [i.local_id, i.stock_actual])).toEqual([[accesorios, 3]]);
+      expect(filasPorConsulta).toHaveLength(2);
+      expect(filasPorConsulta.reduce((total, filas) => total + filas, 0)).toBeLessThan(10);
+    }
+  });
+
   it('cada rol recibe el stock solo de los locales a los que accede', async () => {
     const a = await sesionDe(admin);
     const p = await crearProducto(env, a, forro);
@@ -145,6 +192,28 @@ describe('listarProductos', () => {
 });
 
 describe('alertas de stock bajo', () => {
+  it('en la campana avisa por forros de 0 a 9 unidades por local y respeta los mínimos de otras categorías', async () => {
+    const sesion = await sesionDe(admin);
+    const p = await crearProducto(env, sesion, forro);
+    const q = await crearProducto(env, sesion, { ...forro, nombre: 'Forro Samsung', codigo_barras: '2000000000022', categoria: 'Forro' });
+    const vidrio = await crearProducto(env, sesion, { ...forro, nombre: 'Vidrio de prueba', codigo_barras: '2000000000039', categoria: 'Vidrios' });
+    await entrada(p.id, accesorios, 9);
+    await entrada(p.id, vidrios, 10);
+    await asegurarEnLocal(env, sesion, accesorios, [q.id]);
+    await entrada(vidrio.id, accesorios, 2);
+    await fijarMinimosLote(env, sesion, vidrios, [{ producto_id: p.id, stock_minimo: 20 }]);
+    await fijarMinimosLote(env, sesion, accesorios, [{ producto_id: vidrio.id, stock_minimo: 2 }]);
+    const alertas = await listarStockBajo(env, sesion, undefined, 'detalle');
+    expect(alertas.map(({ id, local_id, stock_actual }) => ({ id, local_id, stock_actual }))).toEqual([
+      { id: q.id, local_id: accesorios, stock_actual: 0 },
+      { id: vidrio.id, local_id: accesorios, stock_actual: 2 },
+      { id: p.id, local_id: accesorios, stock_actual: 9 },
+    ]);
+    expect(await listarStockBajo(env, await sesionDe(encargado), undefined, 'detalle')).toEqual([]);
+    expect(await listarStockBajo(env, await sesionDe(vendedor), undefined, 'resumen')).toHaveLength(1);
+    expect((await listarStockBajo(env, sesion)).map((fila) => fila.stock_actual)).toEqual([2, 10]);
+  });
+
   it('solo cuentan los productos con mínimo > 0 y stock <= mínimo, por local y dentro del alcance', async () => {
     const a = await sesionDe(admin);
     const p = await crearProducto(env, a, forro);

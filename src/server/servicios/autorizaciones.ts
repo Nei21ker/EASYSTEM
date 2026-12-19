@@ -3,16 +3,21 @@
 // El cliente paga, por ejemplo, $15 por un control de lista $12; los $3 de diferencia son la comisión del promotor (un trabajador
 // independiente) y la tienda se la paga aparte. La venta guarda lo que de verdad se cobró ($15), el precio de lista ($12) y la comisión.
 //
-// Un precio MAYOR (promotor o del local) lo anota quien vende, sin contraseña. Un precio MENOR (descuento) lo autoriza solo el gerente o el administrador.
+// Quien vende puede anotar un precio mayor sin contraseña. Administrador, gerente y utility también pueden aplicar un descuento en su propia venta.
 // (Antes un precio mayor lo autorizaba el encargado del local, el gerente o el administrador; esas contraseñas se siguen aceptando si un cliente anterior las manda.) Con SU contraseña de ingreso al sistema (se teclea en el equipo
 // de quien vende). El servidor la verifica y devuelve una autorización firmada (HMAC, 20 minutos) atada a quien vende, el local, el
 // promotor y los precios exactos: no sirve para otro vendedor, otro precio ni otro promotor, y no se puede alterar. `guardarVenta` la
 // exige para cualquier línea cuyo precio no sea el del catálogo.
 import { esGerencia, localAccesible, type Sesion } from '../authz';
+import { puedeOperarLocalRestringido } from '../../lib/constantes-locales';
+import { puedeDescontarPrecioSinClave } from '../../lib/permisosPrecios';
 import type { Entorno } from '../entorno';
 import { ErrorApi } from '../errores';
 import { hashearClave, verificarClave } from '../password';
 import { redondear2 } from '../util';
+import { precioDeVentaMixto } from '../../utils/precioDeVentaMixto';
+import { usdDesdeBs } from '../../utils/precioBs';
+import { tasaVigente } from './tasas';
 import type { AutorizacionPrecio, DatosPromotor, ModoPrecio } from '../../types/database.types';
 import { UMBRAL_CLAVE_DANADOS } from '../../utils/controlPorCantidad';
 import { normalizarPromotor, type PromotorNormalizado } from '../../utils/promotor';
@@ -140,7 +145,7 @@ const credencialesInvalidas = (soloGlobal = false, textoGlobal?: string) =>
     403,
     soloGlobal
       ? (textoGlobal ?? 'Contraseña incorrecta: un precio menor al del catálogo solo lo autoriza un gerente o un administrador.')
-      : 'Contraseña incorrecta: debe ser la de un encargado de este local, un supervisor, un gerente o un administrador.',
+      : 'Contraseña incorrecta: debe ser la de alguien con permiso para autorizar en este local.',
     'autorizador_invalido'
   );
 
@@ -148,17 +153,18 @@ const credencialesInvalidas = (soloGlobal = false, textoGlobal?: string) =>
  * ¿Puede esta persona autorizar en ese local? Encargado del local, gerente o administrador, con la cuenta activa. Con `soloGlobal`
  * (un precio MENOR al del catálogo, es decir un descuento) solo gerente o administrador: el encargado solo autoriza precios mayores.
  */
-function puedeAutorizar(f: Pick<FilaSupervisor, 'rol' | 'local_id' | 'status'>, localId: string, soloGlobal = false): boolean {
-  if (f.status !== 'active') return false;
+function puedeAutorizar(f: Pick<FilaSupervisor, 'id' | 'rol' | 'local_id' | 'status'>, localId: string, soloGlobal = false): boolean {
+  if (f.status !== 'active' || !puedeOperarLocalRestringido(localId, f.rol, f.id)) return false;
   if (f.rol === 'administrador' || f.rol === 'gerente') return true;
   if (soloGlobal) return false;
   // El encargado autoriza en su local; el supervisor (encargado de todos los locales), en cualquiera
-  return f.rol === 'supervisor' || (f.rol === 'encargado' && f.local_id === localId);
+  return f.rol === 'encargado_barquicenter' || f.rol === 'supervisor' || (f.rol === 'utility' && !f.local_id) ||
+    ((f.rol === 'encargado' || f.rol === 'utility') && f.local_id === localId);
 }
 
 /** Vuelve a mirar, al cobrar, que quien autorizó siga pudiendo hacerlo (no lo desactivaron ni lo cambiaron de local en esos minutos). */
 async function supervisorSigueVigente(env: Entorno, supervisorId: string, localId: string, soloGlobal = false): Promise<boolean> {
-  const f = await env.DB.prepare('SELECT rol, local_id, status FROM perfiles WHERE id = ?').bind(supervisorId).first<Pick<FilaSupervisor, 'rol' | 'local_id' | 'status'>>();
+  const f = await env.DB.prepare('SELECT id, rol, local_id, status FROM perfiles WHERE id = ?').bind(supervisorId).first<Pick<FilaSupervisor, 'id' | 'rol' | 'local_id' | 'status'>>();
   return !!f && puedeAutorizar(f, localId, soloGlobal);
 }
 
@@ -220,18 +226,19 @@ async function identificarSupervisor(env: Entorno, sesion: Sesion, email: string
       .prepare(
         `SELECT p.id, p.nombre, p.rol, p.local_id, p.status, a.password
            FROM perfiles p JOIN account a ON a.userId = p.id AND a.providerId = 'credential'
-          WHERE p.status = 'active' AND (p.rol IN ('administrador', 'gerente') OR (? = 0 AND (p.rol = 'supervisor' OR (p.rol = 'encargado' AND p.local_id = ?))))
+          WHERE p.status = 'active' AND (p.rol IN ('administrador', 'gerente') OR (? = 0 AND (p.rol IN ('supervisor', 'utility', 'encargado_barquicenter') OR (p.rol = 'encargado' AND p.local_id = ?))))
           ORDER BY p.id`
       )
       .bind(soloGlobal ? 1 : 0, localId)
       .all<FilaSupervisor>();
-    for (const c of candidatos.results) {
+    const autorizadores = candidatos.results.filter((c) => puedeAutorizar(c, localId, soloGlobal));
+    for (const c of autorizadores) {
       if (c.password && (await verificarClave(clave, c.password))) {
         supervisor = c;
         break;
       }
     }
-    if (candidatos.results.length === 0) await hashearClave(clave);
+    if (autorizadores.length === 0) await hashearClave(clave);
   }
 
   if (!supervisor) {
@@ -351,14 +358,14 @@ export interface PedidoAutorizacion {
   /** Por defecto "promotor". Con "local" no hay promotor ni comisión (cualquier dato de promotor enviado se ignora) */
   modo?: ModoPrecio;
   /** En el modo "divisas", `comision` (lo que se le da al promotor POR UNIDAD) es obligatoria en cada línea */
-  lineas: { producto_id: string; precio: number; comision?: number }[];
+  lineas: { producto_id: string; precio: number; comision?: number; precioLocal?: number }[];
 }
 
 export async function autorizarPrecio(env: Entorno, sesion: Sesion, pedido: PedidoAutorizacion): Promise<AutorizacionPrecio> {
   if (!(await localAccesible(env, sesion, pedido.local_id))) throw new ErrorApi(403, 'No tienes acceso a ese local.', 'sin_permiso');
 
   // Primero lo que se pide (no cuenta como intento fallido): el promotor y los precios
-  const modo: ModoPrecio = pedido.modo === 'local' ? 'local' : pedido.modo === 'divisas' ? 'divisas' : 'promotor';
+  const modo: ModoPrecio = pedido.modo ?? 'promotor';
   const promotor = promotorValido(modo === 'local' ? null : pedido.promotor);
   if (!Array.isArray(pedido.lineas) || pedido.lineas.length === 0) throw new ErrorApi(400, 'No hay precios que autorizar.', 'datos_invalidos');
   const vistos = new Set<string>();
@@ -369,15 +376,28 @@ export async function autorizarPrecio(env: Entorno, sesion: Sesion, pedido: Pedi
   }
   const ids = [...vistos];
   const productos = await env.DB
-    .prepare(`SELECT id, nombre, precio_venta FROM productos WHERE id IN (${ids.map(() => '?').join(', ')})`)
+    .prepare(`SELECT id, nombre, precio_venta, moneda_precio, precio_bs FROM productos WHERE id IN (${ids.map(() => '?').join(', ')})`)
     .bind(...ids)
-    .all<{ id: string; nombre: string; precio_venta: number }>();
+    .all<{ id: string; nombre: string; precio_venta: number; moneda_precio: string; precio_bs: number | null }>();
   const lista = new Map(productos.results.map((p) => [p.id, p]));
   for (const l of pedido.lineas) {
     const producto = lista.get(l.producto_id);
     if (!producto) throw new ErrorApi(400, 'Uno de los productos no existe en el catálogo.', 'datos_invalidos');
   }
-  const lista_de = (id: string): number => lista.get(id)?.precio_venta ?? 0;
+  const tasa = productos.results.some((p) => p.moneda_precio === 'BS' && p.precio_bs) ? await tasaVigente(env) : null;
+  const lista_de = (id: string): number => {
+    const p = lista.get(id);
+    return p?.moneda_precio === 'BS' && p.precio_bs && tasa ? usdDesdeBs(p.precio_bs, tasa) : p?.precio_venta ?? 0;
+  };
+  if (modo === 'mixto') {
+    for (const linea of pedido.lineas) {
+      const base = linea.precioLocal;
+      if (base === undefined || !Number.isFinite(base) || redondear2(base) <= 0 || redondear2(base) > redondear2(linea.precio)) {
+        throw new ErrorApi(400, 'El precio del promotor debe alcanzar el precio del local.', 'datos_invalidos');
+      }
+    }
+    if (!promotor.cedula || !promotor.nombre) throw new ErrorApi(400, 'Elige un promotor registrado o completa su nombre y cédula.', 'promotor_invalido');
+  }
   // Divisas: el cliente paga todo en dólares en efectivo/Binance y por eso el precio BAJA; de lo que se rebaja, una parte fija es del promotor.
   // Sin contraseña (lo anota quien vende; queda en el historial y en Pendientes): cada línea debe ser un precio menor al del catálogo con su comisión.
   if (modo === 'divisas') {
@@ -389,12 +409,13 @@ export async function autorizarPrecio(env: Entorno, sesion: Sesion, pedido: Pedi
       if (c > l.precio + TOLERANCIA) throw new ErrorApi(400, 'La comisión del promotor no puede ser mayor que el precio cobrado.', 'datos_invalidos');
     }
   }
-  // Un precio MENOR al del catálogo (descuento) solo lo autoriza un gerente o un administrador; uno mayor, también el encargado del local
-  const hayDescuento = modo !== 'divisas' && pedido.lineas.some((l) => l.precio < (lista.get(l.producto_id)?.precio_venta ?? 0) - TOLERANCIA);
+  const hayDescuento = modo !== 'divisas' && pedido.lineas.some((l) =>
+    precioDeVentaMixto(lista_de(l.producto_id), modo === 'mixto' ? redondear2(l.precioLocal!) : l.precio, null).descuento
+  );
 
-  // Un precio MAYOR (precio de promotor o precio del local) no pide contraseña: quien vende lo anota solo. Solo un descuento la pide.
+  // Los descuentos pueden requerir la contraseña de un gerente o administrador según el rol de quien está vendiendo.
   // Si un cliente anterior sí manda una contraseña, se verifica como siempre y queda registrado quién autorizó.
-  const sinClave = modo === 'divisas' || (!hayDescuento && !(pedido.clave ?? ''));
+  const sinClave = modo === 'divisas' || (!pedido.clave && (!hayDescuento || puedeDescontarPrecioSinClave(sesion.rol)));
   if (!sinClave && !(pedido.clave ?? '')) {
     throw new ErrorApi(403, 'Un precio menor al del catálogo necesita la contraseña de un gerente o un administrador.', 'sin_permiso');
   }
@@ -410,11 +431,11 @@ export async function autorizarPrecio(env: Entorno, sesion: Sesion, pedido: Pedi
     l: pedido.local_id,
     p: promotor.clave,
     pn: promotor.nombre ?? '',
-    ln: pedido.lineas.map((l) => (modo === 'divisas' ? [l.producto_id, redondear2(l.precio), redondear2(l.comision ?? 0)] : [l.producto_id, redondear2(l.precio)])),
-    ...(modo === 'local' ? { m: 'local' as const } : modo === 'divisas' ? { m: 'divisas' as const } : {}),
+    ln: pedido.lineas.map((l) => (modo === 'divisas' ? [l.producto_id, redondear2(l.precio), redondear2(l.comision ?? 0)] : modo === 'mixto' ? [l.producto_id, redondear2(l.precio), redondear2(l.precioLocal!)] : [l.producto_id, redondear2(l.precio)])),
+    ...(modo !== 'promotor' ? { m: modo } : {}),
     exp: vence,
   });
-  return { token, modo, vence_en: vence, autorizado_por: sinClave ? '' : supervisor.nombre, promotor: promotor.nombre ?? '' };
+  return { token, modo, vence_en: vence, autorizado_por: sinClave && !hayDescuento ? '' : supervisor.nombre, promotor: promotor.nombre ?? '' };
 }
 
 // --- Usar la autorización al registrar la venta --------------------------------------------------------------
@@ -423,6 +444,7 @@ export interface PrecioPromotorVerificado {
   modo: ModoPrecio;
   /** Solo en el modo "divisas": comisión al promotor POR UNIDAD firmada para cada producto */
   comisiones: Map<string, number>;
+  preciosLocales: Map<string, number>;
   promotor_nombre: string | null;
   promotor_cedula: string | null;
   promotor_telefono: string | null;
@@ -446,7 +468,7 @@ export async function verificarPrecioPromotor(
   env: Entorno,
   sesion: Sesion,
   datos: { local_id: string; promotor?: DatosPromotor | null; autorizacion_precio?: string | null },
-  desviadas: [string, number][],
+  desviadas: [string, number, number?][],
   hayDescuento = false
 ): Promise<PrecioPromotorVerificado> {
   const token = (datos.autorizacion_precio ?? '').trim();
@@ -458,9 +480,20 @@ export async function verificarPrecioPromotor(
       : sinAutorizacion('La autorización no es válida. Vuelve a pedirla.');
   }
   const c = r.carga;
-  const modo: ModoPrecio = c.m === 'local' ? 'local' : c.m === 'divisas' ? 'divisas' : 'promotor';
-  // Sin contraseña solo valen los precios MAYORES (precio de promotor o del local) y el descuento por divisas (que además exige pagar todo en divisas); otro descuento siempre la pide
-  if (c.s && hayDescuento && modo !== 'divisas') throw sinAutorizacion('Un descuento necesita la contraseña de un gerente o un administrador.');
+  const modo: ModoPrecio = c.m ?? 'promotor';
+  const preciosLocales = new Map<string, number>();
+  if (modo === 'mixto') {
+    for (const [id, cobrado, base] of c.ln) {
+      if (base === undefined || base <= 0 || base > cobrado) throw sinAutorizacion();
+      preciosLocales.set(id, base);
+    }
+    hayDescuento = desviadas.some(([id, cobrado, lista]) =>
+      lista !== undefined && (preciosLocales.get(id) ?? cobrado) < lista - TOLERANCIA
+    );
+  }
+  if (c.s && hayDescuento && modo !== 'divisas' && (!puedeDescontarPrecioSinClave(sesion.rol) || c.a !== sesion.userId)) {
+    throw sinAutorizacion('Esta sesión no puede aplicar ese descuento sin contraseña.');
+  }
   // En modo local no hay promotor: lo que haya enviado el cliente se ignora (la autorización se firmó sin promotor)
   const promotor = promotorValido(modo === 'local' ? null : datos.promotor);
   if (c.u !== sesion.userId || c.l !== datos.local_id || c.p !== promotor.clave) {
@@ -477,5 +510,6 @@ export async function verificarPrecioPromotor(
     }
   }
   if (!c.s && !(await supervisorSigueVigente(env, c.a, datos.local_id, hayDescuento))) throw sinAutorizacion('Quien autorizó ya no puede hacerlo. Vuelve a pedirla.');
-  return { modo, comisiones, promotor_nombre: promotor.nombre, promotor_cedula: promotor.cedula, promotor_telefono: promotor.telefono, promotor_banco: promotor.banco, promotor_nombre_propio: promotor.nombrePropio, promotor_apellido: promotor.apellido, autorizado_por: c.s ? null : c.a, autorizado_nombre: c.s ? null : c.an };
+  const conAutorizador = !c.s || (hayDescuento && modo !== 'divisas');
+  return { modo, comisiones, preciosLocales, promotor_nombre: promotor.nombre, promotor_cedula: promotor.cedula, promotor_telefono: promotor.telefono, promotor_banco: promotor.banco, promotor_nombre_propio: promotor.nombrePropio, promotor_apellido: promotor.apellido, autorizado_por: conAutorizador ? c.a : null, autorizado_nombre: conAutorizador ? c.an : null };
 }

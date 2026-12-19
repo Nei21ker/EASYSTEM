@@ -25,6 +25,13 @@ describe('api', () => {
     expect(esErrorDeRed(error)).toBe(true);
   });
 
+  it('usa el respaldo local si D1 está indisponible aunque el dispositivo tenga internet', async () => {
+    vi.stubGlobal('navigator', { onLine: true });
+    vi.stubGlobal('fetch', vi.fn(async () => respuestaJson({ error: 'Servicio temporalmente indisponible.', codigo: 'base_datos_no_disponible' }, 503)));
+    const error = await api.get('/api/locales').catch((e) => e);
+    expect(esErrorDeRed(error)).toBe(true);
+  });
+
   it('un error de negocio NO se confunde con un fallo de red', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => respuestaJson({ error: 'Stock insuficiente de "Forro".' }, 409)));
     const error = await api.post('/api/x', {}).catch((e) => e);

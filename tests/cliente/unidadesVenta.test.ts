@@ -32,8 +32,9 @@ describe('alertaUnidadNoVendible: qué se avisa al leer un QR en el POS', () => 
   });
 
   it('una pieza de otro local no se vende desde este', () => {
-    const a = alertaUnidadNoVendible(unidad({ local_id: '00000000-0000-0000-0000-000000000002' }), 'INF000014', LOCAL);
+    const a = alertaUnidadNoVendible(unidad({ local_id: '00000000-0000-0000-0000-000000000002', local_nombre: 'Local Vidrios · Cosmos' }), 'INF000014', LOCAL);
     expect(a?.titulo).toBe('Esa pieza es de otro local');
+    expect(a?.detalle).toBe('La pieza INF000014 pertenece a «Local Vidrios · Cosmos».');
   });
 
   it('el administrador en "Todos" (sin local activo) no recibe el aviso de otro local', () => {

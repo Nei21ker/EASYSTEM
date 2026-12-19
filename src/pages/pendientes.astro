@@ -4,6 +4,7 @@ import FormularioPromotor from '../components/promotores/FormularioPromotor.astr
 import CerrarPendiente from '../components/promotores/CerrarPendiente.astro';
 import ListaPromotores from '../components/promotores/ListaPromotores.astro';
 import NuevaMercancia from '../components/pendientes/NuevaMercancia.astro';
+import Proveedores from '../components/pendientes/Proveedores.astro';
 
 const campo =
   'w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 sm:py-2 sm:text-sm placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white';
@@ -15,20 +16,21 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
      trajo (las crea sola la venta con precio de promotor). El mismo directorio de promotores se ve también en Nómina. -->
 <DashboardLayout
   titulo="Pendientes"
-  subtitulo="Mercancía que se llevó un promotor y comisiones por pagarle"
+  subtitulo="Mercancía y comisiones de promotores, y deudas a proveedores"
   tituloPestana="Pendientes · EASYSTEM"
-  roles={['administrador', 'gerente', 'supervisor', 'encargado']}
+  roles={['administrador', 'gerente', 'supervisor', 'utility', 'encargado']}
 >
   <div class="flex flex-wrap gap-2" role="tablist" aria-label="Secciones de pendientes">
-    <button id="pd-tab-pendientes" type="button" role="tab" aria-selected="true" class="rounded-lg border px-4 py-2 text-sm font-semibold transition">Pendientes</button>
-    <button id="pd-tab-promotores" type="button" role="tab" aria-selected="false" class="rounded-lg border px-4 py-2 text-sm font-semibold transition">Promotores</button>
+    <button id="pd-tab-pendientes" type="button" role="tab" aria-controls="pd-panel-pendientes" aria-selected="true" class="rounded-lg border px-4 py-2 text-sm font-semibold transition">Pendientes</button>
+    <button id="pd-tab-promotores" type="button" role="tab" aria-controls="pd-panel-promotores" aria-selected="false" tabindex="-1" class="rounded-lg border px-4 py-2 text-sm font-semibold transition">Promotores</button>
+    <button id="pd-tab-proveedores" type="button" role="tab" aria-controls="pd-panel-proveedores" aria-selected="false" tabindex="-1" class="rounded-lg border px-4 py-2 text-sm font-semibold transition">Proveedores</button>
   </div>
 
-  <p id="pd-error" role="alert" class="hidden rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-400"></p>
-  <p id="pd-exito" role="status" class="hidden rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400"></p>
-
   <!-- Pendientes -->
-  <div id="pd-panel-pendientes" class="space-y-4">
+  <div id="pd-panel-pendientes" role="tabpanel" aria-labelledby="pd-tab-pendientes" class="space-y-4">
+    <p id="pd-error" role="alert" class="hidden rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-400"></p>
+    <p id="pd-exito" role="status" class="hidden rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400"></p>
+
     <section class="grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="Resumen">
       <div class={claseTarjeta}>
         <p class="text-xs text-slate-500 dark:text-slate-400">Comisiones por pagar</p>
@@ -79,12 +81,16 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
   </div>
 
   <!-- Promotores -->
-  <div id="pd-panel-promotores" class="hidden space-y-3">
+  <div id="pd-panel-promotores" role="tabpanel" aria-labelledby="pd-tab-promotores" class="hidden space-y-3">
     <div>
       <label for="pd-buscar-promotor" class={etiqueta}>Buscar promotor</label>
       <input id="pd-buscar-promotor" type="search" autocomplete="off" placeholder="Nombre, cédula o teléfono" class={`mt-1 sm:max-w-sm ${campo}`} />
     </div>
     <ListaPromotores />
+  </div>
+
+  <div id="pd-panel-proveedores" role="tabpanel" aria-labelledby="pd-tab-proveedores" class="hidden">
+    <Proveedores />
   </div>
 
   <NuevaMercancia />
@@ -94,7 +100,7 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
 
 <script>
   import * as inventoryService from '../lib/inventoryService';
-  import { esGerencia } from '../lib/auth';
+  import { esGerencia, type Rol } from '../lib/auth';
   import { alCambiarDatos } from '../lib/realtime';
   import { ALCANCE_TODOS } from '../lib/constantes-locales';
   import { formatearFecha } from '../utils/format';
@@ -107,14 +113,14 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
   const CLASE_TAB_ACTIVA = ['border-brand-600', 'bg-brand-600', 'text-white', 'shadow-sm'];
   const CLASE_TAB_INACTIVA = ['border-slate-200', 'bg-white', 'text-slate-700', 'hover:bg-slate-50', 'dark:border-slate-700', 'dark:bg-slate-900', 'dark:text-slate-200', 'dark:hover:bg-slate-800'];
 
-  let rol = '';
+  let rol: Rol | null = null;
   let abiertos: Pendiente[] = [];
   let lista: Pendiente[] = [];
   let nombresLocal = new Map<string, string>();
   let verTodosLosLocales = false;
 
   const esGlobalRol = () => rol === 'administrador' || rol === 'gerente';
-  const puedePagar = (p: Pendiente) => (p.tipo === 'MERCANCIA' ? esGlobalRol() || rol === 'encargado' || rol === 'supervisor' : esGlobalRol());
+  const puedePagar = (p: Pendiente) => (p.tipo === 'MERCANCIA' ? esGerencia(rol) : esGlobalRol());
   const puedeAnular = puedePagar;
 
   const claseBoton = 'rounded-lg border px-3 py-2 text-xs font-semibold transition';
@@ -126,15 +132,23 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
     el.classList.remove('hidden');
   }
 
-  function aplicarPestana(pestana: 'pendientes' | 'promotores') {
-    for (const [id, activa] of [['pd-tab-pendientes', pestana === 'pendientes'], ['pd-tab-promotores', pestana === 'promotores']] as const) {
-      const tab = $(id);
+  const pestanas = ['pendientes', 'promotores', 'proveedores'] as const;
+  type Pestana = typeof pestanas[number];
+
+  function aplicarPestana(pestana: Pestana) {
+    for (const nombre of pestanas) {
+      const activa = nombre === pestana;
+      const tab = $(`pd-tab-${nombre}`);
       tab.setAttribute('aria-selected', String(activa));
+      tab.tabIndex = activa ? 0 : -1;
       tab.classList.remove(...CLASE_TAB_ACTIVA, ...CLASE_TAB_INACTIVA);
       tab.classList.add(...(activa ? CLASE_TAB_ACTIVA : CLASE_TAB_INACTIVA));
+      $(`pd-panel-${nombre}`).classList.toggle('hidden', !activa);
     }
-    $('pd-panel-pendientes').classList.toggle('hidden', pestana !== 'pendientes');
-    $('pd-panel-promotores').classList.toggle('hidden', pestana !== 'promotores');
+    if (pestana === 'promotores') {
+      window.dispatchEvent(new CustomEvent('easystem:promotores-filtro', { detail: { buscar: $<HTMLInputElement>('pd-buscar-promotor').value } }));
+    }
+    if (pestana === 'proveedores') window.dispatchEvent(new Event('easystem:abrir-proveedores'));
   }
 
   const estadoBadge = (e: EstadoPendiente) =>
@@ -208,11 +222,26 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
     }
   }
 
-  $('pd-tab-pendientes').addEventListener('click', () => aplicarPestana('pendientes'));
-  $('pd-tab-promotores').addEventListener('click', () => {
-    aplicarPestana('promotores');
-    window.dispatchEvent(new CustomEvent('easystem:promotores-filtro', { detail: { buscar: ($('pd-buscar-promotor') as HTMLInputElement).value } }));
-  });
+  for (const [indice, pestana] of pestanas.entries()) {
+    const tab = $(`pd-tab-${pestana}`);
+    tab.addEventListener('click', () => {
+      if (pestana === 'proveedores' || location.hash === '#proveedores') {
+        const hash = pestana === 'proveedores' ? '#proveedores' : '';
+        history.replaceState(history.state, '', location.pathname + location.search + hash);
+      }
+      aplicarPestana(pestana);
+    });
+    tab.addEventListener('keydown', (event) => {
+      const destinos: Record<string, number> = { ArrowLeft: (indice + pestanas.length - 1) % pestanas.length, ArrowRight: (indice + 1) % pestanas.length, Home: 0, End: pestanas.length - 1 };
+      if (!Object.hasOwn(destinos, event.key)) return;
+      event.preventDefault();
+      const siguiente = $(`pd-tab-${pestanas[destinos[event.key]]}`);
+      siguiente.focus();
+      siguiente.click();
+    });
+  }
+  const aplicarHash = () => aplicarPestana(location.hash === '#proveedores' ? 'proveedores' : 'pendientes');
+  window.addEventListener('hashchange', aplicarHash);
   $('pd-estado').addEventListener('change', recargar);
   $('pd-tipo').addEventListener('change', recargar);
   $('pd-buscar').addEventListener('input', pintar);
@@ -245,7 +274,7 @@ const claseTarjeta = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm 
     void recargar();
   });
 
-  aplicarPestana('pendientes');
+  aplicarHash();
   inventoryService
     .obtenerContextoLocal()
     .then(async (contexto) => {

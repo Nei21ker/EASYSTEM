@@ -1,4 +1,11 @@
 import { persistentAtom } from '@nanostores/persistent';
+import type { ColorLocal } from '../types/apariencia';
+
+export function aplicarColorLocal(color?: ColorLocal) {
+  const datos = document.documentElement.dataset;
+  if (color && color !== 'azul') datos.colorLocal = color;
+  else delete datos.colorLocal;
+}
 
 export type Tema = 'light' | 'dark';
 

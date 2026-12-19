@@ -1,16 +1,15 @@
 ---
 import DashboardLayout from '../layouts/DashboardLayout.astro';
 import CuadreCaja from '../components/reportes/CuadreCaja.astro';
+import { ROLES } from '../lib/auth';
 ---
 
-<!-- Cuadre de caja del día de un local. Es lo único que ve el encargado (sin reportes); el administrador y el gerente
-     lo tienen también como botón dentro de "Reportes y cuadre". -->
 <DashboardLayout
   titulo="Cuadre de caja"
-  subtitulo="Cierra el día de tu local: compara lo cobrado con lo contado y adjunta las fotos de respaldo"
-  roles={['administrador', 'gerente', 'supervisor', 'encargado']}
+  subtitulo="Compara lo cobrado con lo contado para cerrar el día"
+  roles={ROLES}
 >
   <div class="mx-auto max-w-4xl">
-    <CuadreCaja modo="pagina" />
+    <CuadreCaja />
   </div>
 </DashboardLayout>

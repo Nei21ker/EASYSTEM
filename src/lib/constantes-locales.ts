@@ -1,5 +1,4 @@
-// Los 4 locales del negocio y sus ids fijos (los tres primeros, los mismos que siembra la migración 0016 de Postgres;
-// el Local de controles es nuevo y lo siembra migrations/0002_seed.sql de Cloudflare D1).
+// IDs de los locales del negocio y locales que se incluyen en el modo demo.
 // Archivo sin dependencias: lo usan el modo LocalStorage, los datos de ejemplo y el servicio.
 import type { Local } from '../types/database.types';
 
@@ -7,16 +6,27 @@ export const LOCAL_ACCESORIOS_ID = '00000000-0000-4000-8000-000000000001';
 export const LOCAL_VIDRIOS_ID = '00000000-0000-4000-8000-000000000002';
 export const LOCAL_SERVICIO_TECNICO_ID = '00000000-0000-4000-8000-000000000003';
 export const LOCAL_CONTROLES_ID = '00000000-0000-4000-8000-000000000004';
-/** Local de pantallas (migración 0031, con su propio servicio técnico desde la 0032): lo opera la gerencia; solo se le asignan técnicos. */
+/** Local de pantallas, con su propio módulo de servicio técnico. */
 export const LOCAL_PANTALLAS_ID = '00000000-0000-4000-8000-000000000005';
+export const LOCAL_BARQUICENTER_ARRIBA_ID = 'bcf675b5-23c3-442f-afde-f7c5165ad4bd';
+export const LOCAL_BARQUICENTER_ABAJO_ID = 'd35d5901-59ea-4b88-8f92-ec8d7e5f1caf';
+export const LOCALES_BARQUICENTER: readonly string[] = [LOCAL_BARQUICENTER_ARRIBA_ID, LOCAL_BARQUICENTER_ABAJO_ID];
+export const ROL_ENCARGADO_BARQUICENTER = 'encargado_barquicenter';
+export const rolEnLista = (rol: string, roles: readonly string[]): boolean =>
+  roles.includes(rol) || (rol === ROL_ENCARGADO_BARQUICENTER && roles.includes('encargado'));
+/** Cuenta de José Antonio González. El permiso no depende del nombre ni del correo. */
+export const SUPERVISOR_PANTALLAS_ID = 'ae21e837-bcbc-4138-bb33-fcdb49001a91';
 
 /** Locales operados solo por la gerencia global (administrador, gerente, supervisor): a ellos no se asigna un encargado ni un vendedor. */
 export const LOCALES_SOLO_GERENCIA: readonly string[] = [LOCAL_PANTALLAS_ID];
 export const esLocalSoloGerencia = (id: string | null | undefined): boolean => !!id && LOCALES_SOLO_GERENCIA.includes(id);
-/** Único rol de local que sí se asigna a un local de gerencia: el técnico (su servicio técnico necesita técnicos para asignar y cobrar). */
-export const puedeAsignarseALocal = (rol: string, localId: string | null | undefined): boolean => !esLocalSoloGerencia(localId) || rol === 'tecnico';
+export const puedeOperarLocalRestringido = (localId: string, rol: string, usuarioId: string): boolean =>
+  rol === ROL_ENCARGADO_BARQUICENTER ? LOCALES_BARQUICENTER.includes(localId)
+    : !esLocalSoloGerencia(localId) || rol === 'administrador' || rol === 'gerente' ||
+      (rol === 'supervisor' && usuarioId === SUPERVISOR_PANTALLAS_ID);
+export const puedeAsignarseALocal = (_rol: string, localId: string | null | undefined): boolean => !esLocalSoloGerencia(localId);
 export const MENSAJE_LOCAL_SOLO_GERENCIA =
-  'Ese local lo opera solo la gerencia (administrador, gerente y supervisor): únicamente se le pueden asignar técnicos, no encargados ni vendedores.';
+  'El Local de pantallas solo lo operan el administrador, el gerente y José Antonio como supervisor.';
 
 /** Valor del selector de local que significa "todos los locales" (solo administrador). */
 export const ALCANCE_TODOS = 'todos';
@@ -35,6 +45,8 @@ export function localesPorDefecto(): Local[] {
     { id: LOCAL_VIDRIOS_ID, nombre: 'Local Vidrios', tipo: 'vidrios', sede: 'Cosmos', activo: true, created_at: creado },
     { id: LOCAL_SERVICIO_TECNICO_ID, nombre: 'Local Servicio Técnico', tipo: 'servicio_tecnico', sede: 'Cosmos', activo: true, created_at: creado },
     { id: LOCAL_CONTROLES_ID, nombre: 'Local de controles', tipo: 'controles', sede: 'Cosmos', activo: true, created_at: creado },
+    { id: LOCAL_BARQUICENTER_ARRIBA_ID, nombre: 'Local accesorios arriba', tipo: 'accesorios', sede: 'Barquicenter', activo: true, created_at: creado },
+    { id: LOCAL_BARQUICENTER_ABAJO_ID, nombre: 'Local accesorios abajo', tipo: 'accesorios', sede: 'Barquicenter', activo: true, created_at: creado },
   ];
 }
 

@@ -1,11 +1,13 @@
 ---
 import Sidebar from '../components/layout/Sidebar.astro';
 import Header from '../components/layout/Header.astro';
+import LocalSwitcher from '../components/layout/LocalSwitcher.astro';
 import TasaDelDia from '../components/layout/TasaDelDia.astro';
 import ContextoLocal from '../components/layout/ContextoLocal.astro';
 import VisorImagen from '../components/layout/VisorImagen.astro';
 import PerfilUsuario from '../components/layout/PerfilUsuario.astro';
 import AvisoNavegador from '../components/layout/AvisoNavegador.astro';
+import VistaPorRol from '../components/layout/VistaPorRol.astro';
 import '../styles/global.css';
 import type { Rol } from '../lib/auth';
 
@@ -29,6 +31,7 @@ const { titulo, subtitulo, roles, tituloPestana } = Astro.props;
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="theme-color" content="#1871d3" />
     <title>{tituloPestana ?? `${titulo} · EASYSTEM`}</title>
     <meta name="description" content="EASYSTEM — Gestión de inventario para Edward Accesorios" />
@@ -42,10 +45,12 @@ const { titulo, subtitulo, roles, tituloPestana } = Astro.props;
   </head>
   <body class="min-h-screen bg-slate-50 dark:bg-slate-950">
     <AvisoNavegador />
+    <VistaPorRol />
     <!-- oculto hasta que el guard de auth confirme sesión (evita destello de contenido protegido) -->
     <div id="app-shell" data-roles={roles?.join(',') ?? ''} class="flex min-h-screen" style="visibility:hidden">
       <Sidebar />
       <div class="flex min-w-0 flex-1 flex-col">
+        <LocalSwitcher />
         <Header titulo={titulo} subtitulo={subtitulo} />
         <main class="min-w-0 flex-1 space-y-6 p-4 sm:p-6 print:p-0">
           <slot />
@@ -67,6 +72,8 @@ const { titulo, subtitulo, roles, tituloPestana } = Astro.props;
 
     <script>
       import { protegerPagina, type Rol } from '../lib/auth';
+      import { obtenerContextoLocal } from '../lib/inventoryService';
+      import { aplicarColorLocal } from '../stores/theme';
       import { iniciarTecladoDialogos } from '../utils/tecladoDialogos';
 
       // Teclado en pantalla del celular dentro de las ventanas (<dialog>): ver utils/tecladoDialogos.ts
@@ -75,14 +82,17 @@ const { titulo, subtitulo, roles, tituloPestana } = Astro.props;
       // Service worker (public/sw.js): archivos estáticos desde la caché y páginas con copia para abrir sin conexión.
       // Solo en producción: en desarrollo (HMR) estorbaría.
       if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-        window.addEventListener('load', () => void navigator.serviceWorker.register('/sw.js').catch(() => {}));
+        void navigator.serviceWorker.register('/sw.js').catch(() => {});
       }
 
       const shell = document.getElementById('app-shell') as HTMLDivElement;
       const roles = (shell.dataset.roles ? shell.dataset.roles.split(',') : undefined) as Rol[] | undefined;
 
       protegerPagina({ roles })
-        .then(() => {
+        .then(() => obtenerContextoLocal().catch(() => null))
+        .then((contexto) => {
+          // Resuelve el color antes de revelar la interfaz del local activo.
+          aplicarColorLocal(contexto?.local?.color_interfaz);
           shell.style.visibility = 'visible';
           // Dispara la entrada escalonada del contenido (ver .shell-listo en global.css)
           shell.classList.add('shell-listo');

@@ -3,15 +3,18 @@
 //
 // Regla de diseño anti-olvidos: los repositorios reciben un `Alcance` (los locales que el usuario puede ver) que SOLO
 // producen alcanceDe / alcanceNomina; no existe forma de consultar datos de un local sin pasar por ahí.
-import { localVigente } from '../lib/constantes-locales';
+import { localVigente, puedeOperarLocalRestringido, ROL_ENCARGADO_BARQUICENTER, rolEnLista } from '../lib/constantes-locales';
 import { crearAuth } from './auth';
 import type { Entorno } from './entorno';
-import { ErrorApi } from './errores';
+import { ErrorApi, baseDatosNoDisponible } from './errores';
 import { cargarLocales } from './repos/locales';
+import { leerVistaPorRol } from './vistaPorRol';
+import type { VistaPorRol } from '../utils/vistaPorRol';
 
-export type Rol = 'administrador' | 'gerente' | 'supervisor' | 'encargado' | 'vendedor' | 'tecnico' | 'contador';
+export type Rol = 'administrador' | 'gerente' | 'supervisor' | 'utility' | 'encargado' | 'vendedor' | 'tecnico' | 'contador' | typeof ROL_ENCARGADO_BARQUICENTER;
 
 export interface Sesion {
+  vistaPorRol?: VistaPorRol;
   userId: string;
   email: string;
   nombre: string;
@@ -34,14 +37,17 @@ export const esGlobal = (rol: Rol): boolean => rol === 'administrador' || rol ==
 /** Supervisor: tiene los permisos y los módulos del encargado, pero en TODOS los locales (sin local propio). */
 export const esSupervisor = (rol: Rol): boolean => rol === 'supervisor';
 /** Administrador, gerente, supervisor y encargado (el nivel «encargado» o superior). */
-export const esGerencia = (rol: Rol): boolean => rol === 'administrador' || rol === 'gerente' || rol === 'supervisor' || rol === 'encargado';
+export const esGerencia = (rol: Rol): boolean => esGlobal(rol) || conLimitesDeEncargado(rol);
 /** Quienes tienen los límites del encargado (no ven ni fijan el precio de compra, no autorizan descuentos): encargado y supervisor. */
-export const conLimitesDeEncargado = (rol: Rol): boolean => rol === 'encargado' || rol === 'supervisor';
+export const conLimitesDeEncargado = (rol: Rol): boolean => rolEnLista(rol, ['encargado', 'supervisor', 'utility']);
 /** Quienes trabajan en cualquier local (no tienen uno propio): administrador, gerente y supervisor. */
-export const veTodosLosLocales = (rol: Rol): boolean => rol === 'administrador' || rol === 'gerente' || rol === 'supervisor';
+export const veTodosLosLocales = (rol: Rol, localId?: string | null): boolean =>
+  esGlobal(rol) || rol === 'supervisor' || (rol === 'utility' && !localId);
+export const puedeElegirLocal = (rol: Rol, localId?: string | null): boolean =>
+  veTodosLosLocales(rol, localId) || rol === ROL_ENCARGADO_BARQUICENTER;
 
 export function exigirRol(sesion: Pick<Sesion, 'rol'>, roles: Rol[]): void {
-  if (!roles.includes(sesion.rol)) throw new ErrorApi(403, 'Tu rol no tiene permiso para hacer esto.', 'sin_permiso');
+  if (!rolEnLista(sesion.rol, roles)) throw new ErrorApi(403, 'Tu rol no tiene permiso para hacer esto.', 'sin_permiso');
 }
 
 interface FilaPerfil {
@@ -55,14 +61,14 @@ interface FilaPerfil {
   debe_cambiar_clave: number;
 }
 
-export const ROLES: Rol[] = ['administrador', 'gerente', 'supervisor', 'encargado', 'vendedor', 'tecnico', 'contador'];
+export const ROLES: Rol[] = ['administrador', 'gerente', 'supervisor', 'utility', 'encargado', ROL_ENCARGADO_BARQUICENTER, 'vendedor', 'tecnico', 'contador'];
 /** Roles que no pertenecen a un local concreto. */
-export const esSinLocal = (rol: Rol): boolean => rol === 'administrador' || rol === 'gerente' || rol === 'supervisor' || rol === 'contador';
+export const esSinLocal = (rol: Rol, localId?: string | null): boolean => puedeElegirLocal(rol, localId) || rol === 'contador';
 
 /** Roles que cada quien puede asignar al crear o editar usuarios (mismas reglas que el cliente: rolesAsignables). */
 export function rolesAsignables(rol: Rol): Rol[] {
   if (rol === 'administrador') return ROLES;
-  if (rol === 'gerente') return ['supervisor', 'encargado', 'vendedor', 'tecnico', 'contador'];
+  if (rol === 'gerente') return ['supervisor', 'utility', 'encargado', ROL_ENCARGADO_BARQUICENTER, 'vendedor', 'tecnico', 'contador'];
   return [];
 }
 
@@ -71,7 +77,14 @@ export const puedeGestionarUsuario = (actor: Rol, objetivo: Rol): boolean => rol
 
 /** La sesión de Better-Auth y el perfil de la petición, sin juzgar si el usuario puede operar. 401 si no hay sesión. */
 export async function leerSesionYPerfil(env: Entorno, request: Request) {
-  const datos = await crearAuth(env, new URL(request.url).origin).api.getSession({ headers: request.headers });
+  const datos = await crearAuth(env, new URL(request.url).origin).api.getSession({ headers: request.headers }).catch(async (error: unknown) => {
+    // Better-Auth oculta la causa de un fallo al leer la sesión. Una sesión
+    // ausente se devuelve como null y sigue teniendo el tratamiento de 401.
+    if (error instanceof Error && error.message === 'Failed to get session') {
+      throw baseDatosNoDisponible();
+    }
+    throw error;
+  });
   if (!datos) throw new ErrorApi(401, 'Tu sesión expiró. Inicia sesión de nuevo.', 'sin_sesion');
   const perfil = await env.DB
     .prepare('SELECT email, nombre, rol, local_id, status, last_force_logout_at, created_at, debe_cambiar_clave FROM perfiles WHERE id = ?')
@@ -81,7 +94,7 @@ export async function leerSesionYPerfil(env: Entorno, request: Request) {
 }
 
 /** La sesión de la petición (cookie de Better-Auth + perfil). Equivale a usuario_habilitado(): 401 si no puede operar. */
-export async function cargarSesion(env: Entorno, request: Request): Promise<Sesion> {
+export async function cargarSesionReal(env: Entorno, request: Request): Promise<Sesion> {
   const { userId, sesionId, emitidaMs, perfil } = await leerSesionYPerfil(env, request);
   if (!perfil) throw new ErrorApi(401, 'Tu cuenta no tiene un perfil asociado. Comunícate con el administrador.', 'sin_perfil');
   if (perfil.status !== 'active') {
@@ -103,6 +116,15 @@ export async function cargarSesion(env: Entorno, request: Request): Promise<Sesi
   };
 }
 
+export async function cargarSesion(env: Entorno, request: Request): Promise<Sesion> {
+  const sesion = await cargarSesionReal(env, request);
+  const vista = await leerVistaPorRol(env, request, sesion);
+  return vista ? { ...sesion, rol: vista.rol, localId: vista.localId, userId: idDeVista(sesion.userId), vistaPorRol: vista } : sesion;
+}
+
+// Una vista genérica no representa las ventas, órdenes ni permisos individuales de otro usuario.
+export const idDeVista = (administradorId: string): string => `vista-por-rol:${administradorId}`;
+
 const sinLocalesVigentes = () =>
   new ErrorApi(403, 'La suscripción de tu local está suspendida. Comunícate con el administrador del sistema.', 'local_suspendido');
 
@@ -118,9 +140,13 @@ export async function alcanceDe(env: Entorno, sesion: Sesion, localSolicitado?: 
     return localSolicitado ? { tipo: 'locales', ids: [localSolicitado] } : { tipo: 'todos' };
   }
 
+  const puedeOperar = (id: string) => puedeOperarLocalRestringido(id, sesion.rol, sesion.userId);
+  if (localSolicitado && !puedeOperar(localSolicitado)) {
+    throw new ErrorApi(403, 'No tienes acceso a ese local.', 'sin_permiso');
+  }
   const locales = await cargarLocales(env);
-  if (sesion.rol === 'gerente' || sesion.rol === 'supervisor') {
-    const ids = locales.filter(localVigente).map((l) => l.id);
+  if (puedeElegirLocal(sesion.rol, sesion.localId)) {
+    const ids = locales.filter((l) => puedeOperar(l.id) && localVigente(l)).map((l) => l.id);
     if (ids.length === 0) throw sinLocalesVigentes();
     if (localSolicitado) {
       if (!ids.includes(localSolicitado)) throw sinLocalesVigentes();
@@ -131,7 +157,7 @@ export async function alcanceDe(env: Entorno, sesion: Sesion, localSolicitado?: 
 
   // encargado, vendedor y técnico: un solo local
   if (!sesion.localId) throw new ErrorApi(403, 'Tu usuario no tiene un local asignado. Pídele al administrador que te asigne uno.', 'sin_local');
-  if (localSolicitado && localSolicitado !== sesion.localId) throw new ErrorApi(403, 'No tienes acceso a ese local.', 'sin_permiso');
+  if (!puedeOperar(sesion.localId) || (localSolicitado && localSolicitado !== sesion.localId)) throw new ErrorApi(403, 'No tienes acceso a ese local.', 'sin_permiso');
   const propio = locales.find((l) => l.id === sesion.localId);
   if (!propio || !localVigente(propio)) throw sinLocalesVigentes();
   return { tipo: 'locales', ids: [sesion.localId] };
@@ -149,6 +175,11 @@ export async function alcanceNomina(env: Entorno, sesion: Sesion, localSolicitad
     return { tipo: 'locales', ids: [localSolicitado] };
   }
   return { tipo: 'locales', ids };
+}
+
+/** El contador elige entre los locales vigentes. Los demás usan su alcance habitual. */
+export function alcanceCuadre(env: Entorno, sesion: Sesion, localId?: string): Promise<Alcance> {
+  return sesion.rol === 'contador' ? alcanceNomina(env, sesion, localId) : alcanceDe(env, sesion, localId);
 }
 
 /** ¿Puede esta sesión usar ese local de negocio? (local_accesible) */

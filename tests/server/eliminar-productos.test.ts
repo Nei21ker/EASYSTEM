@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { crearEntornoDePrueba, crearUsuarioDePrueba, IDS_LOCALES, peticionComo, reiniciarBase, sembrarLocales, type UsuarioDePrueba } from './ayudas';
 import { cargarSesion, type Sesion } from '../../src/server/authz';
 import { ErrorApi } from '../../src/server/errores';
-import { crearProducto, eliminarProducto, eliminarProductosLote, listarProductos } from '../../src/server/servicios/catalogo';
+import { crearProducto, eliminarProducto, eliminarProductosLote, listarProductos, quitarProductosDelLocal } from '../../src/server/servicios/catalogo';
 import { registrarMovimiento } from '../../src/server/servicios/movimientos';
 
 const env = crearEntornoDePrueba();
@@ -95,5 +95,50 @@ describe('eliminar varios productos de una vez', () => {
     const admin1 = await sesionDe(admin);
     await rechazo(eliminarProductosLote(env, admin1, Array.from({ length: 101 }, (_, i) => `id-${i}`)), 400, 'lote_grande');
     expect(await eliminarProductosLote(env, admin1, [])).toEqual({ eliminados: [], bloqueados: [] });
+  });
+});
+
+describe('quitar productos del listado de un local', () => {
+  it('quita una referencia con historial solo del local vacío y la recupera al ingresar stock', async () => {
+    const s = await sesionDe(admin);
+    const p = await nuevo('Forro trasladado');
+    await entrar(p, 1, vidrios);
+    await registrarMovimiento(env, s, { productoId: p, tipo: 'SALIDA', cantidad: 1, localId: vidrios });
+    await entrar(p, 2, accesorios);
+    const r = await quitarProductosDelLocal(env, await sesionDe(gerente), vidrios, [p, 'no-existe']);
+    expect(r).toEqual({ eliminados: [p], bloqueados: [], unidadesRetiradas: 0 });
+    expect(await cuenta('inventario_local', p)).toBe(1);
+    expect(await env.DB.prepare('SELECT stock_actual FROM inventario_local WHERE producto_id = ? AND local_id = ?').bind(p, accesorios).first('stock_actual')).toBe(2);
+    expect(await cuenta('movimientos_inventario', p)).toBe(3);
+    expect(await cuenta('unidades_producto', p)).toBe(3);
+    await rechazo(eliminarProducto(env, s, p), 409, 'producto_con_historial');
+    await entrar(p, 1, vidrios);
+    expect(await cuenta('inventario_local', p)).toBe(2);
+  });
+
+  it('registra una baja con el stock confirmado y conserva el inventario de otro local', async () => {
+    const s = await sesionDe(admin);
+    const p = await nuevo('Forro ingresado en el local equivocado');
+    await entrar(p, 3, vidrios);
+    await entrar(p, 2, accesorios);
+    const retirado = await quitarProductosDelLocal(env, s, vidrios, [p], [{ id: p, stock: 3 }]);
+    expect(retirado).toEqual({ eliminados: [p], bloqueados: [], unidadesRetiradas: 3 });
+    expect(await cuenta('inventario_local', p)).toBe(1);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM unidades_producto WHERE producto_id = ? AND local_id = ? AND estado = 'BAJA'").bind(p, vidrios).first('n')).toBe(3);
+    expect(await env.DB.prepare("SELECT cantidad FROM movimientos_inventario WHERE producto_id = ? AND local_id = ? AND tipo = 'BAJA'").bind(p, vidrios).first('cantidad')).toBe(3);
+    expect(await env.DB.prepare('SELECT stock_actual FROM inventario_local WHERE producto_id = ? AND local_id = ?').bind(p, accesorios).first('stock_actual')).toBe(2);
+  });
+
+  it('protege el stock y cualquier pieza disponible aunque exista un descuadre de saldo', async () => {
+    const s = await sesionDe(admin);
+    const a = await nuevo('Con stock');
+    const b = await nuevo('Con pieza disponible');
+    await entrar(a, 1, vidrios);
+    await entrar(b, 1, vidrios);
+    await env.DB.prepare('UPDATE inventario_local SET stock_actual = 0 WHERE producto_id = ? AND local_id = ?').bind(b, vidrios).run();
+    const r = await quitarProductosDelLocal(env, s, vidrios, [a, b]);
+    expect(r.eliminados).toEqual([]);
+    expect(r.bloqueados.map((p) => p.id).sort()).toEqual([a, b].sort());
+    await rechazo(quitarProductosDelLocal(env, await sesionDe(encargado), vidrios, [b]), 403);
   });
 });

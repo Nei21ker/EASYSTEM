@@ -104,7 +104,7 @@ async function tecnicoDelLocal(env: Entorno, tecnicoId: string, localId: string)
 
 /** Técnicos activos a quienes se les puede asignar un trabajo (de un local, o de los locales a los que se accede). */
 export async function listarTecnicosDeLocal(env: Entorno, sesion: Sesion, localId?: string): Promise<TecnicoDeLocal[]> {
-  exigirRol(sesion, ['administrador', 'gerente', 'supervisor', 'encargado', 'vendedor']);
+  exigirRol(sesion, ['administrador', 'gerente', 'supervisor', 'utility', 'encargado', 'vendedor']);
   const alcance = await alcanceDe(env, sesion, localId);
   const { sql, valores } = condicionAlcance(alcance, 'local_id');
   const filas = await env.DB
@@ -170,7 +170,7 @@ export async function actualizarOrden(env: Entorno, sesion: Sesion, id: string, 
  * del técnico, que se paga después con pagarTecnicos. Si el técnico usó una pieza suya no hay repuestos y todo lo cobrado es ganancia.
  */
 export async function cobrarOrden(env: Entorno, sesion: Sesion, id: string, cobro: CobroOrdenServicio): Promise<OrdenServicio> {
-  exigirRol(sesion, ['administrador', 'gerente', 'supervisor', 'encargado', 'vendedor']);
+  exigirRol(sesion, ['administrador', 'gerente', 'supervisor', 'utility', 'encargado', 'vendedor']);
   await alcanceDe(env, sesion);
   const actual = await obtenerOrden(env, sesion, id);
   if (!actual) throw new ErrorApi(404, 'La orden no existe.', 'no_existe');

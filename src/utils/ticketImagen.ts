@@ -19,6 +19,7 @@ export interface VentaParaTicket {
   total: number;
   total_bs?: number | null;
   tasa_cambio?: number | null;
+  cashea?: Venta['cashea'];
   metodo_pago: Venta['metodo_pago'];
   pagos?: PagoVenta[] | null;
   vuelto?: DineroEntregado | null;
@@ -137,6 +138,18 @@ export function svgTicket(venta: VentaParaTicket): string {
   if (venta.tasa_cambio) {
     y += 32;
     texto(`Tasa del día: ${formatearBolivares(venta.tasa_cambio)} por $1`, derecha, 21, { ancla: 'end', color: '#475569' });
+  }
+  if (venta.cashea) {
+    y += 32;
+    texto('Cashea · Orden', MARGEN, 23, { peso: 700, color: '#334155' });
+    for (const linea of venta.cashea.orden.match(/.{1,38}/gu) ?? []) {
+      y += 32;
+      texto(linea, MARGEN, 21, { color: '#334155', codigo: true });
+    }
+    y += 32;
+    filaDosColumnas('Inicial', formatearMoneda(venta.cashea.inicial_usd), 22, 400, '#334155');
+    y += 32;
+    filaDosColumnas('Financiado', formatearMoneda(venta.cashea.financiado_usd), 22, 400, '#334155');
   }
 
   // Forma de pago

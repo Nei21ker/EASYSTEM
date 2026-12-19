@@ -1,7 +1,8 @@
 // Acceso al servidor del cuadre de caja diario. Solo lo usa inventoryService.ts.
 // Las fotos van al almacenamiento PRIVADO: nunca hay URL pública; se piden por la API con la sesión del usuario.
 import { api } from '../api';
-import type { CuadreCaja, EsperadoCuadre, TipoFotoCuadre } from '../../types/database.types';
+import { urlArchivoPrivado } from '../vistaPorRol';
+import type { CuadreCaja, EsperadoCuadre, TipoFotoCuadre, VentaDelCuadre } from '../../types/database.types';
 
 /** Los cuadres de un día (todos los locales que el usuario puede ver). */
 export async function listarCuadresDelDia(fecha: string): Promise<CuadreCaja[]> {
@@ -15,6 +16,10 @@ export async function obtenerCuadre(localId: string, fecha: string): Promise<Cua
 /** Lo que el sistema esperaba cobrar ese día en ese local: lo calcula el servidor con las ventas y devoluciones del día. */
 export async function calcularEsperado(localId: string, fecha: string): Promise<EsperadoCuadre[]> {
   return api.get<EsperadoCuadre[]>(`/api/cuadres/${encodeURIComponent(localId)}/${fecha}/esperado`);
+}
+
+export async function listarVentasDelCuadre(localId: string, fecha: string): Promise<VentaDelCuadre[]> {
+  return api.get<VentaDelCuadre[]>(`/api/cuadres/${encodeURIComponent(localId)}/${fecha}/ventas`);
 }
 
 /** Guarda el borrador o cierra el cuadre (el servidor recalcula lo esperado y valida el cierre; uno cerrado no se toca). */
@@ -44,5 +49,5 @@ export async function borrarFotos(rutas: string[]): Promise<void> {
 
 /** Dirección para ver una foto: pasa por la API, que exige la sesión y el acceso al cuadre de ese local. */
 export async function urlFirmada(ruta: string): Promise<string> {
-  return `/api/archivos/privado/${ruta}`;
+  return urlArchivoPrivado(ruta);
 }

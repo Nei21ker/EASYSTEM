@@ -4,7 +4,7 @@
 //     con 3 o más piezas defectuosas en la misma venta hace falta la clave de un gerente o administrador (`autorizarDanados`).
 //   · Desde Mercancía → Descargo: se botan piezas por cantidad sin que haya una venta.
 // Cada baja queda en `movimientos_inventario` (tipo BAJA) y en `mermas` (quién, por qué, con qué autorización).
-import { alcanceDe, condicionAlcance, esGerencia, localAccesible, type Sesion } from '../authz';
+import { alcanceDe, condicionAlcance, esGerencia, esGlobal, localAccesible, type Sesion } from '../authz';
 import type { Entorno } from '../entorno';
 import { ErrorApi } from '../errores';
 import { MOTIVOS_MERMA, type Merma, type MotivoMerma } from '../../types/database.types';
@@ -73,12 +73,14 @@ export interface DatosBajaPorCantidad {
   productoId: string;
   localId: string;
   cantidad: number;
+  ajusteInventario?: boolean;
   motivo?: MotivoMerma | null;
   nota?: string | null;
 }
 
 /** Bota piezas de un producto por cantidad sin que haya una venta (Mercancía → Descargo). Administrador, gerente y encargado de ese local. */
 export async function darDeBajaPorCantidad(env: Entorno, sesion: Sesion, datos: DatosBajaPorCantidad): Promise<ResultadoMovimiento> {
+  if (datos.ajusteInventario && !esGlobal(sesion.rol)) throw new ErrorApi(403, 'Solo el administrador o el gerente pueden corregir el stock.', 'sin_permiso');
   if (!esGerencia(sesion.rol)) throw new ErrorApi(403, 'Solo el administrador, el gerente o el encargado pueden dar de baja mercancía.', 'sin_permiso');
   const cantidad = entero(datos.cantidad, 'La cantidad debe ser un entero mayor a 0.', 5000);
   if (!(await localAccesible(env, sesion, datos.localId))) throw new ErrorApi(403, 'Solo puedes dar de baja mercancía de tu propio local.', 'sin_permiso');
@@ -89,8 +91,9 @@ export async function darDeBajaPorCantidad(env: Entorno, sesion: Sesion, datos: 
       tipo: 'BAJA',
       cantidad,
       localId: datos.localId,
-      motivo: `Baja por cantidad${textoMotivo(motivo) ? ` (${textoMotivo(motivo)})` : ''}${nota ? `: ${nota}` : ''}`,
-      merma: { origen: 'DESCARGO', motivo, nota },
+      ...(datos.ajusteInventario
+        ? { ajusteInventario: true, motivo: `Corrección de inventario${nota ? `: ${nota}` : ''}` }
+        : { merma: { origen: 'DESCARGO', motivo, nota }, motivo: `Baja por cantidad${textoMotivo(motivo) ? ` (${textoMotivo(motivo)})` : ''}${nota ? `: ${nota}` : ''}` }),
     },
   ]);
   return baja;
