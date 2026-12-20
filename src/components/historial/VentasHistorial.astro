@@ -91,23 +91,23 @@ const claseBotonSecundario =
       <div class="overflow-x-auto">
         <table class="tabla-tarjetas w-full text-left text-sm md:table-fixed">
           <colgroup>
-            <col class="w-24" />
-            <col class="w-[20%]" />
-            <col class="w-40" />
+            <col class="w-20" />
+            <col class="w-[14%]" />
+            <col class="w-32" />
             <col />
-            <col class="w-24" />
-            <col id="hv-col-vendedor" class="hidden w-24" />
-            <col id="hv-col-acciones" class="hidden w-44" />
+            <col class="w-28" />
+            <col id="hv-col-vendedor" class="hidden w-20" />
+            <col id="hv-col-acciones" class="hidden w-28" />
           </colgroup>
           <thead>
             <tr class="border-b border-slate-200 bg-slate-50/70 text-[11px] uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
-              <th class="px-5 py-3 font-semibold">Folio</th>
+              <th class="px-2 py-3 font-semibold">Folio</th>
               <th class="px-4 py-3 font-semibold">Cliente</th>
               <th class="px-4 py-3 font-semibold">Tipo de cobro</th>
-              <th class="px-4 py-3 font-semibold">Productos</th>
-              <th class="px-4 py-3 text-right font-semibold">Total</th>
-              <th id="hv-th-vendedor" class="hidden px-5 py-3 font-semibold">Vendedor</th>
-              <th id="hv-th-acciones" class="hidden px-4 py-3 text-right font-semibold">Acciones</th>
+              <th class="px-2 py-3 font-semibold">Productos</th>
+              <th class="px-2 py-3 text-right font-semibold">Total</th>
+              <th id="hv-th-vendedor" class="hidden px-2 py-3 font-semibold">Vendedor</th>
+              <th id="hv-th-acciones" class="hidden px-2 py-3 text-right font-semibold">Acciones</th>
             </tr>
           </thead>
           <tbody id="hv-filas" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
@@ -347,7 +347,7 @@ const claseBotonSecundario =
   function botonDevolver(v: VentaRegistrada): string {
     if (!v.folio) return '';
     if (!quedaPorDevolver(v)) return '<span class="text-[11px] text-slate-400">Totalmente devuelta</span>';
-    return `<button type="button" data-devolver-venta="${v.id}" class="whitespace-nowrap rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-orange-700 hover:bg-orange-50 dark:border-slate-700 dark:text-orange-300 dark:hover:bg-slate-800">Devolución / cambio</button>`;
+    return `<button type="button" data-devolver-venta="${v.id}" class="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-orange-700 hover:bg-orange-50 dark:border-slate-700 dark:text-orange-300 dark:hover:bg-slate-800">Devolución / cambio</button>`;
   }
 
   function htmlDevolucion(d: Devolucion): string {
@@ -402,7 +402,7 @@ const claseBotonSecundario =
     const devs = devolucionesDe(v);
     const detalle = v.items
       .map(
-        (i) => `<li class="flex justify-between gap-3"><span class="min-w-0 break-words">${i.cantidad} × ${escaparHtml(i.nombre)}${(i.danados ?? 0) > 0 ? `<span class="mt-0.5 block text-[10px] text-orange-700 dark:text-orange-400">${i.danados} defectuosa${i.danados === 1 ? '' : 's'} (no se cobr${i.danados === 1 ? 'ó' : 'aron'})${i.danados_motivo === 'DEFECTO_FABRICA' ? ' · venía defectuosa' : i.danados_motivo === 'DANADO_AL_COLOCAR' ? ' · se dañó al colocar' : ''}</span>` : ''}${montoInstalacion(i) > 0 ? `<span class="mt-0.5 block text-[10px] text-sky-700 dark:text-sky-400">Instalación ${formatearMoneda(montoInstalacion(i))} · ${nombreQuienInstala(i.instalacion_por)}</span>` : ''}${i.seleccion_manual ? `<span class="mt-0.5 block text-[10px] text-amber-700 dark:text-amber-400">Código a mano: ${escaparHtml(i.seleccion_manual.codigos.join(', '))} · autorizó ${escaparHtml(i.seleccion_manual.autorizado_nombre)}</span>` : ''}</span><span class="shrink-0 tabular-nums">${formatearMoneda(totalLinea(i))}${i.precio_lista !== undefined ? ` <span class="text-[10px] text-amber-700 dark:text-amber-400">(lista ${formatearMoneda(i.precio_lista)})</span>` : ''}</span></li>`
+        (i) => `<li class="flex justify-between gap-2"><span class="min-w-0">${i.cantidad} × ${escaparHtml(i.nombre)}${(i.danados ?? 0) > 0 ? `<span class="mt-0.5 block text-[10px] text-orange-700 dark:text-orange-400">${i.danados} defectuosa${i.danados === 1 ? '' : 's'} (no se cobr${i.danados === 1 ? 'ó' : 'aron'})${i.danados_motivo === 'DEFECTO_FABRICA' ? ' · venía defectuosa' : i.danados_motivo === 'DANADO_AL_COLOCAR' ? ' · se dañó al colocar' : ''}</span>` : ''}${montoInstalacion(i) > 0 ? `<span class="mt-0.5 block text-[10px] text-sky-700 dark:text-sky-400">Instalación ${formatearMoneda(montoInstalacion(i))} · ${nombreQuienInstala(i.instalacion_por)}</span>` : ''}${i.seleccion_manual ? `<span class="mt-0.5 block text-[10px] text-amber-700 dark:text-amber-400">Código a mano: ${escaparHtml(i.seleccion_manual.codigos.join(', '))} · autorizó ${escaparHtml(i.seleccion_manual.autorizado_nombre)}</span>` : ''}</span><span class="max-w-[55%] shrink-0 text-right tabular-nums">${formatearMoneda(totalLinea(i))}${i.precio_lista !== undefined ? ` <span class="block text-[10px] text-amber-700 dark:text-amber-400">(lista ${formatearMoneda(i.precio_lista)})</span>` : ''}</span></li>`
       )
       .join('');
     const porLocal = new Map<string, { nombre: string; productos: Map<string, number> }>();
@@ -425,7 +425,7 @@ const claseBotonSecundario =
 
     return `
       <tr class="align-top text-slate-700 transition-colors hover:bg-slate-50/80 dark:text-slate-300 dark:hover:bg-slate-800/40 ${modoSeleccion && seleccion.has(v.id) ? 'bg-red-50/70 dark:bg-red-500/10' : ''}">
-        <td class="px-5 py-3">
+        <td class="px-2 py-3">
           ${
             modoSeleccion && v.folio
               ? `<label class="mb-1.5 flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300"><input type="checkbox" data-sel-venta="${escaparHtml(v.id)}" ${seleccion.has(v.id) ? 'checked' : ''} class="h-5 w-5 rounded border-slate-300 text-red-600 focus:ring-red-500" aria-label="Elegir la venta ${escaparHtml(String(v.folio))}" /> Elegir</label>`
@@ -447,32 +447,36 @@ const claseBotonSecundario =
           </div>
         </td>
         <td data-label="Tipo de cobro" class="px-4 py-3">
-          ${v.cashea ? `<p class="mb-1 text-xs font-semibold text-violet-700 dark:text-violet-300">Venta Cashea</p>` : ''}
-          <span class="inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${estiloMetodo(v.metodo_pago)}">${v.cashea ? 'Inicial · ' : ''}${escaparHtml(etiquetaMetodoPago(v.metodo_pago))}</span>
-          ${v.cashea ? `<p class="mt-1 break-all text-[11px] text-slate-500 dark:text-slate-400">Orden ${escaparHtml(v.cashea.orden)}</p>` : ''}
-          ${v.vuelto ? `<p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Vuelto: ${v.vuelto.monto_bs != null ? formatearBolivares(v.vuelto.monto_bs) : formatearMoneda(v.vuelto.monto_usd)} (${escaparHtml(etiquetaMetodoPago(v.vuelto.metodo))})</p>` : ''}
-          ${esAdministrador && v.comprobante_path ? `<a href="${hrefComprobante(v.comprobante_path)}" target="_blank" rel="noopener" data-comprobante="${escaparHtml(v.comprobante_path.startsWith('data:') ? 'local' : 'servidor')}" data-ruta-comprobante="${escaparHtml(v.id)}" class="mt-1.5 inline-block text-[11px] font-semibold text-brand-700 hover:underline dark:text-brand-300">Ver comprobante</a>` : ''}
-          ${v.referencia_pago_movil ? `<p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Ref. pago móvil: <span class="font-mono font-semibold text-slate-700 dark:text-slate-200">${escaparHtml(v.referencia_pago_movil)}</span></p>` : ''}
-          ${pagos
-            .filter((p) => bsDeMas(p) > 0)
-            .map(
-              (p) =>
-                `<p class="mt-1 text-[11px] font-medium text-amber-700 dark:text-amber-400">Redondeo: el cliente pagó ${formatearBolivares(p.monto_bs!)} y debía pagar ${formatearBolivares(p.monto_bs_debido!)} (${formatearBolivares(bsDeMas(p))} de más)${pagos.length > 1 ? ` · ${escaparHtml(etiquetaMetodoPago(p.metodo))}` : ''}</p>`
-            )
-            .join('')}
-          ${pagos.length > 1 ? `<ul class="mt-1.5 space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">${pagos.map((p) => `<li class="flex justify-between gap-3"><span>${escaparHtml(etiquetaMetodoPago(p.metodo))}</span><span class="shrink-0 tabular-nums">${p.monto_bs != null ? formatearBolivares(p.monto_bs) : formatearMoneda(p.monto_usd)}</span></li>`).join('')}</ul>` : ''}
+          <div class="min-w-0 [overflow-wrap:anywhere] md:text-left">
+            ${v.cashea ? `<p class="mb-1 text-xs font-semibold text-violet-700 dark:text-violet-300">Venta Cashea</p>` : ''}
+            <span class="inline-block max-w-full rounded-xl px-2.5 py-1 text-xs font-semibold ${estiloMetodo(v.metodo_pago)}">${v.cashea ? 'Inicial · ' : ''}${escaparHtml(etiquetaMetodoPago(v.metodo_pago))}</span>
+            ${v.cashea ? `<p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Orden ${escaparHtml(v.cashea.orden)}</p>` : ''}
+            ${v.vuelto ? `<p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Vuelto: ${v.vuelto.monto_bs != null ? formatearBolivares(v.vuelto.monto_bs) : formatearMoneda(v.vuelto.monto_usd)} (${escaparHtml(etiquetaMetodoPago(v.vuelto.metodo))})</p>` : ''}
+            ${esAdministrador && v.comprobante_path ? `<a href="${hrefComprobante(v.comprobante_path)}" target="_blank" rel="noopener" data-comprobante="${escaparHtml(v.comprobante_path.startsWith('data:') ? 'local' : 'servidor')}" data-ruta-comprobante="${escaparHtml(v.id)}" class="mt-1.5 inline-block text-[11px] font-semibold text-brand-700 hover:underline dark:text-brand-300">Ver comprobante</a>` : ''}
+            ${v.referencia_pago_movil ? `<p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Ref. pago móvil: <span class="font-mono font-semibold text-slate-700 dark:text-slate-200">${escaparHtml(v.referencia_pago_movil)}</span></p>` : ''}
+            ${pagos
+              .filter((p) => bsDeMas(p) > 0)
+              .map(
+                (p) =>
+                  `<p class="mt-1 text-[11px] font-medium text-amber-700 dark:text-amber-400">Redondeo: el cliente pagó ${formatearBolivares(p.monto_bs!)} y debía pagar ${formatearBolivares(p.monto_bs_debido!)} (${formatearBolivares(bsDeMas(p))} de más)${pagos.length > 1 ? ` · ${escaparHtml(etiquetaMetodoPago(p.metodo))}` : ''}</p>`
+              )
+              .join('')}
+            ${pagos.length > 1 ? `<ul class="mt-1.5 space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">${pagos.map((p) => `<li class="flex justify-between gap-3"><span>${escaparHtml(etiquetaMetodoPago(p.metodo))}</span><span class="shrink-0 tabular-nums">${p.monto_bs != null ? formatearBolivares(p.monto_bs) : formatearMoneda(p.monto_usd)}</span></li>`).join('')}</ul>` : ''}
+          </div>
         </td>
-        <td data-label="Productos" class="px-4 py-3">
-          <ul class="min-w-0 space-y-1 text-left text-xs text-slate-700 dark:text-slate-300">${detalle}</ul>
-          ${desgloseOrigen}
-          ${devs.map(htmlDevolucion).join('')}
+        <td data-label="Productos" class="px-2 py-3">
+          <div class="min-w-0 flex-1 text-left [overflow-wrap:anywhere]">
+            <ul class="space-y-1 text-xs text-slate-700 dark:text-slate-300">${detalle}</ul>
+            ${desgloseOrigen}
+            ${devs.map(htmlDevolucion).join('')}
+          </div>
         </td>
-        <td data-label="Total" class="px-4 py-3 text-right">
-          <span class="inline-block text-right">
+        <td data-label="Total" class="px-2 py-3 text-right">
+          <span class="inline-block min-w-0 text-right [overflow-wrap:anywhere]">
             <span class="block font-semibold tabular-nums text-slate-900 dark:text-white">${formatearMoneda(v.total)}</span>
             ${v.cashea ? `<span class="mt-1 block text-[11px] text-slate-600 dark:text-slate-300">Inicial ${formatearMoneda(v.cashea.inicial_usd)}</span><span class="block text-[11px] text-slate-600 dark:text-slate-300">Financiado ${formatearMoneda(v.cashea.financiado_usd)}</span>` : ''}
-            ${v.total_bs != null ? `<span class="block whitespace-nowrap text-[11px] font-medium tabular-nums text-slate-500 dark:text-slate-400">${v.cashea ? 'Cobrado en ' : ''}${formatearBolivares(v.total_bs)}</span>` : ''}
-            ${v.tasa_cambio ? `<span class="block whitespace-nowrap text-[11px] text-slate-400 dark:text-slate-500">Tasa ${formatearBolivares(v.tasa_cambio)}</span>` : ''}
+            ${v.total_bs != null ? `<span class="block text-[11px] font-medium tabular-nums text-slate-500 dark:text-slate-400">${v.cashea ? 'Cobrado en ' : ''}${formatearBolivares(v.total_bs)}</span>` : ''}
+            ${v.tasa_cambio ? `<span class="block text-[11px] text-slate-400 dark:text-slate-500">Tasa ${formatearBolivares(v.tasa_cambio)}</span>` : ''}
             ${
               v.promotor_nombre || (v.comision ?? 0) > 0
                 ? `<span class="mt-1 block text-[11px] font-medium text-amber-700 dark:text-amber-400">Promotor: ${escaparHtml(v.promotor_nombre || 'sin datos')} · comisión ${formatearMoneda(v.comision ?? 0)}</span>${v.items.some((i) => i.precio_tipo === 'divisas') ? `<span class="block text-[11px] font-medium text-emerald-700 dark:text-emerald-400">Precio en divisas (descuento por pagar en $ efectivo o Binance)</span>` : ''}${v.promotor_cedula || v.promotor_telefono ? `<span class="block text-[11px] text-slate-500 dark:text-slate-400">${escaparHtml([v.promotor_cedula, v.promotor_telefono].filter(Boolean).join(' · '))}</span>` : ''}${v.precio_autorizado_nombre ? `<span class="block text-[11px] text-slate-400 dark:text-slate-500">Precio autorizado por ${escaparHtml(v.precio_autorizado_nombre)}</span>` : ''}`
@@ -482,8 +486,8 @@ const claseBotonSecundario =
             }
           </span>
         </td>
-        ${esAdministrador ? `<td data-label="Vendedor" class="px-5 py-3 text-xs text-slate-500 dark:text-slate-400">${escaparHtml(v.vendedor_nombre ?? '—')}</td>` : ''}
-        ${esAdministrador ? `<td class="px-4 py-3 text-right">
+        ${esAdministrador ? `<td data-label="Vendedor" class="px-2 py-3 text-xs text-slate-500 [overflow-wrap:anywhere] dark:text-slate-400"><span class="min-w-0">${escaparHtml(v.vendedor_nombre ?? '—')}</span></td>` : ''}
+        ${esAdministrador ? `<td class="px-2 py-3 text-right">
           ${puedeEditarPrecio && v.folio && !v.cashea ? `<button type="button" data-editar-precio="${escaparHtml(v.id)}" class="mb-2 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 dark:border-slate-700 dark:text-brand-300 dark:hover:bg-slate-800">Editar precios</button>` : ''}
           ${botonDevolver(v)}
         </td>` : ''}

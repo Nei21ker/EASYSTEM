@@ -22,7 +22,7 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
         <span id="perfil-iniciales">EA</span>
       </div>
       <div class="min-w-0">
-        <h2 id="perfil-nombre" class="truncate text-base font-semibold text-slate-900 dark:text-white">—</h2>
+        <h2 id="perfil-nombre" tabindex="-1" autofocus class="truncate text-base font-semibold text-slate-900 outline-none dark:text-white">—</h2>
         <p id="perfil-rol" class="text-xs font-medium text-brand-700 dark:text-brand-300">—</p>
       </div>
     </div>
@@ -163,7 +163,7 @@ const claseEtiqueta = 'block text-xs font-medium text-slate-600 dark:text-slate-
     $('perfil-aviso-temporal').classList.toggle('hidden', !obligatorio);
     $('perfil-cerrar').classList.toggle('hidden', obligatorio);
     if (!dialogo.open) dialogo.showModal();
-    claveActual.focus();
+    if (obligatorio) claveActual.focus();
   }
 
   window.addEventListener('easystem:abrir-perfil', () => void abrir());
