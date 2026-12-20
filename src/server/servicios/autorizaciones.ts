@@ -3,13 +3,14 @@
 // El cliente paga, por ejemplo, $15 por un control de lista $12; los $3 de diferencia son la comisión del promotor (un trabajador
 // independiente) y la tienda se la paga aparte. La venta guarda lo que de verdad se cobró ($15), el precio de lista ($12) y la comisión.
 //
-// Un precio MAYOR (promotor o del local) lo anota quien vende, sin contraseña. Un precio MENOR (descuento) lo autoriza solo el gerente o el administrador.
+// Quien vende puede anotar un precio mayor sin contraseña. Administrador, gerente y utility también pueden aplicar un descuento en su propia venta.
 // (Antes un precio mayor lo autorizaba el encargado del local, el gerente o el administrador; esas contraseñas se siguen aceptando si un cliente anterior las manda.) Con SU contraseña de ingreso al sistema (se teclea en el equipo
 // de quien vende). El servidor la verifica y devuelve una autorización firmada (HMAC, 20 minutos) atada a quien vende, el local, el
 // promotor y los precios exactos: no sirve para otro vendedor, otro precio ni otro promotor, y no se puede alterar. `guardarVenta` la
 // exige para cualquier línea cuyo precio no sea el del catálogo.
-import { esGerencia, esGlobal, localAccesible, type Sesion } from '../authz';
+import { esGerencia, localAccesible, type Sesion } from '../authz';
 import { puedeOperarLocalRestringido } from '../../lib/constantes-locales';
+import { puedeDescontarPrecioSinClave } from '../../lib/permisosPrecios';
 import type { Entorno } from '../entorno';
 import { ErrorApi } from '../errores';
 import { hashearClave, verificarClave } from '../password';
@@ -408,14 +409,13 @@ export async function autorizarPrecio(env: Entorno, sesion: Sesion, pedido: Pedi
       if (c > l.precio + TOLERANCIA) throw new ErrorApi(400, 'La comisión del promotor no puede ser mayor que el precio cobrado.', 'datos_invalidos');
     }
   }
-  // Un precio MENOR al del catálogo (descuento) solo lo autoriza un gerente o un administrador; uno mayor, también el encargado del local
   const hayDescuento = modo !== 'divisas' && pedido.lineas.some((l) =>
     precioDeVentaMixto(lista_de(l.producto_id), modo === 'mixto' ? redondear2(l.precioLocal!) : l.precio, null).descuento
   );
 
-  // Un precio MAYOR (precio de promotor o precio del local) no pide contraseña: quien vende lo anota solo. Solo un descuento la pide.
+  // Los descuentos pueden requerir la contraseña de un gerente o administrador según el rol de quien está vendiendo.
   // Si un cliente anterior sí manda una contraseña, se verifica como siempre y queda registrado quién autorizó.
-  const sinClave = modo === 'divisas' || (!pedido.clave && (!hayDescuento || esGlobal(sesion.rol)));
+  const sinClave = modo === 'divisas' || (!pedido.clave && (!hayDescuento || puedeDescontarPrecioSinClave(sesion.rol)));
   if (!sinClave && !(pedido.clave ?? '')) {
     throw new ErrorApi(403, 'Un precio menor al del catálogo necesita la contraseña de un gerente o un administrador.', 'sin_permiso');
   }
@@ -491,8 +491,8 @@ export async function verificarPrecioPromotor(
       lista !== undefined && (preciosLocales.get(id) ?? cobrado) < lista - TOLERANCIA
     );
   }
-  if (c.s && hayDescuento && modo !== 'divisas' && (!esGlobal(sesion.rol) || c.a !== sesion.userId)) {
-    throw sinAutorizacion('Un descuento requiere la autorización de un gerente o un administrador.');
+  if (c.s && hayDescuento && modo !== 'divisas' && (!puedeDescontarPrecioSinClave(sesion.rol) || c.a !== sesion.userId)) {
+    throw sinAutorizacion('Esta sesión no puede aplicar ese descuento sin contraseña.');
   }
   // En modo local no hay promotor: lo que haya enviado el cliente se ignora (la autorización se firmó sin promotor)
   const promotor = promotorValido(modo === 'local' ? null : datos.promotor);

@@ -42,8 +42,8 @@ export async function listarUnidades(filtro: FiltroUnidades = {}): Promise<Unida
   return todas;
 }
 
-export async function obtenerUnidadPorCodigo(codigo: string, ubicar = false): Promise<UnidadProducto | null> {
-  return (await api.get<{ unidad: UnidadProducto | null }>(`/api/unidades/${encodeURIComponent(codigo)}`, ubicar ? { ubicar: 1 } : undefined)).unidad;
+export async function obtenerUnidadPorCodigo(codigo: string, ubicar = false, cajaCashea?: string): Promise<UnidadProducto | null> {
+  return (await api.get<{ unidad: UnidadProducto | null }>(`/api/unidades/${encodeURIComponent(codigo)}`, { ubicar: ubicar ? 1 : undefined, cajaCashea })).unidad;
 }
 
 export async function eliminarUnidadDeProducto(datos: UnidadParaEliminar): Promise<void> {

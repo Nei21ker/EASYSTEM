@@ -12,6 +12,7 @@ import { avisarSalida, iniciarLatidos, leerPresenciaLocal } from './presencia';
 import { calcularEstado, type EstadoPresencia, type ListaPresencia, type UsuarioPresencia } from '../utils/presencia';
 import { LOCAL_ACCESORIOS_ID, LOCAL_SERVICIO_TECNICO_ID, LOCAL_VIDRIOS_ID, agregarLocalesFaltantes, localVigente, localesPorDefecto, puedeOperarLocalRestringido, ROL_ENCARGADO_BARQUICENTER, rolEnLista } from './constantes-locales';
 import type { EstadoSuscripcion, Local, TipoLocal } from '../types/database.types';
+import { fijarVistaPorRolDePagina, vistaPorRolActiva, type VistaPorRol } from './vistaPorRol';
 
 /**
  * Jerarquía: administrador > gerente > encargado > vendedor/técnico.
@@ -21,7 +22,7 @@ import type { EstadoSuscripcion, Local, TipoLocal } from '../types/database.type
  *   edita y elimina encargados, vendedores y técnicos.
  * supervisor: los permisos y los módulos del encargado, pero en TODOS los locales (sin local propio; no gestiona usuarios, ni ve
  *   Reportes, Inversión ni Nómina).
- * contador: solo ve el módulo de Nómina, de todos los locales; no ve ventas, stock ni catálogo. Lo gestiona el administrador.
+ * contador: ve Nómina y Cuadre de caja; no ve ventas individuales, stock ni catálogo. Lo gestiona el administrador.
  * encargado: gerente de UN local. vendedor: cajero de un local. tecnico: servicio técnico de un local.
  * Los tres últimos solo ven y modifican datos de su local y no gestionan usuarios.
  */
@@ -58,6 +59,7 @@ export function puedeGestionarUsuario(actor?: Rol | null, objetivo?: Rol | null)
 }
 
 export interface SesionUsuario {
+  vistaPorRol?: VistaPorRol;
   id: string;
   email: string;
   nombre: string;
@@ -131,7 +133,7 @@ export const puedeElegirLocal = (rol?: Rol | null, localId?: string | null): boo
 export const conLimitesDeEncargado = (rol?: Rol | null) => !!rol && rolEnLista(rol, ['encargado', 'supervisor', 'utility']);
 /** Nómina y personal: administrador, gerente y contador (de todos los locales). */
 export const puedeNomina = (rol?: Rol | null) => rol === 'administrador' || rol === 'gerente' || rol === 'contador';
-/** Registrar entradas de mercancía y devoluciones y ver el cuadre: el nivel «encargado» o superior (administrador, gerente, supervisor y encargado) */
+/** Registrar entradas de mercancía y devoluciones y ver las ventas del cuadre: nivel encargado o superior. */
 export const esGerencia = (rol?: Rol | null) => esGlobal(rol) || conLimitesDeEncargado(rol);
 
 const LS_SESION = 'easystem:sesion';
@@ -320,6 +322,7 @@ export async function obtenerSesionActual(): Promise<SesionUsuario | null> {
 
 /** Estado de cuenta tal como lo responde el servidor (incluye los datos del usuario). */
 interface RespuestaEstado extends EstadoCuenta {
+  vistaPorRol?: VistaPorRol;
   usuario?: {
     id: string; email: string; nombre: string; rol: Rol; local_id: string | null; status: 'active' | 'inactive';
     debe_cambiar_clave?: boolean; sesion_iniciada_en?: string; creado_en?: string;
@@ -329,7 +332,7 @@ interface RespuestaEstado extends EstadoCuenta {
 async function cargarSesionActual(): Promise<SesionUsuario | null> {
   if (modoServidor) {
     try {
-      const { usuario, ...estadoCuenta } = await api.get<RespuestaEstado>('/api/cuenta/estado');
+      const { usuario, vistaPorRol, ...estadoCuenta } = await api.get<RespuestaEstado>('/api/cuenta/estado');
       const estado = { usuario };
       if (!estado.usuario) {
         localStorage.removeItem(LS_SESION_CACHE);
@@ -337,6 +340,8 @@ async function cargarSesionActual(): Promise<SesionUsuario | null> {
       }
       estadoDeLaCarga = estadoCuenta;
       const sesion = sesionDesdePerfil(estado.usuario.id, estado.usuario);
+      fijarVistaPorRolDePagina(!!vistaPorRol);
+      if (vistaPorRol) return { ...sesion, vistaPorRol };
       // Sin conexión no se obliga a cambiar la clave (el servidor lo exige igual): la copia guardada no lleva la marca
       localStorage.setItem(LS_SESION_CACHE, JSON.stringify({ ...sesion, debe_cambiar_clave: false }));
       return sesion;
@@ -347,7 +352,7 @@ async function cargarSesionActual(): Promise<SesionUsuario | null> {
         return null;
       }
       // Sin conexión o error del servidor: última sesión conocida (el servidor niega los datos si no corresponde)
-      return leerJsonLS<SesionUsuario | null>(LS_SESION_CACHE, null);
+      return vistaPorRolActiva() ? null : leerJsonLS<SesionUsuario | null>(LS_SESION_CACHE, null);
     }
   }
 
@@ -676,7 +681,7 @@ function iniciarVigilanciaCuenta() {
  * cada página (vía DashboardLayout). Redirige a /login si no hay sesión, a
  * /subscription-suspended si el local del usuario está suspendido, o a "/" si la
  * página exige un rol (lista `roles`) que el usuario no tiene. El contador solo entra a las páginas que lo listan
- * en `roles` (la nómina): al iniciar sesión cae directo en /payroll.
+ * en `roles`: al iniciar sesión cae directo en /payroll.
  */
 export async function protegerPagina(opciones?: { roles?: Rol[] }): Promise<SesionUsuario> {
   const sesion = await obtenerSesionActual();
@@ -697,13 +702,13 @@ export async function protegerPagina(opciones?: { roles?: Rol[] }): Promise<Sesi
   if (sesion.debe_cambiar_clave) throw new Error('EASYSTEM_REDIRECT');
 
   const roles = opciones?.roles;
-  // El contador solo trabaja en la nómina: cualquier otra página lo lleva allí
+  // La nómina sigue siendo la página de inicio del contador.
   if (sesion.rol === 'contador' && !roles?.includes('contador')) {
     window.location.href = '/payroll';
     throw new Error('EASYSTEM_REDIRECT');
   }
 
-  // El técnico (acceso mínimo) solo trabaja en Servicio técnico: cualquier otra página lo lleva allí
+  // Servicio técnico sigue siendo la página de inicio del técnico.
   if (sesion.rol === 'tecnico' && !roles?.includes('tecnico')) {
     window.location.href = '/servicio-tecnico';
     throw new Error('EASYSTEM_REDIRECT');
@@ -716,7 +721,7 @@ export async function protegerPagina(opciones?: { roles?: Rol[] }): Promise<Sesi
 
   iniciarVigilanciaCuenta();
   iniciarTiempoReal();
-  iniciarLatidos();
+  if (!sesion.vistaPorRol) iniciarLatidos();
   return sesion;
 }
 

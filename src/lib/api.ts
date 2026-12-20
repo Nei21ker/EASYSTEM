@@ -1,3 +1,5 @@
+import { CABECERA_VISTA_POR_ROL, RUTA_VISTA_POR_ROL, vistaPorRolActiva } from './vistaPorRol';
+
 // Cliente de la API de EASYSTEM (/api/*). Todas las llamadas llevan la cookie de sesión.
 // Los errores son `Error` con el mensaje en español que envía el servidor; un fallo de red produce un
 // mensaje que `esErrorDeRed` reconoce, para que el modo sin conexión siga encolando como siempre.
@@ -38,10 +40,15 @@ function construirUrl(ruta: string, query?: Query): string {
 async function pedir<T>(metodo: string, ruta: string, opciones: { query?: Query; cuerpo?: BodyInit; tipo?: string; signal?: AbortSignal } = {}): Promise<T> {
   const cabeceras: Record<string, string> = {};
   if (opciones.tipo) cabeceras['Content-Type'] = opciones.tipo;
+  const vista = vistaPorRolActiva();
+  if (vista && ruta !== RUTA_VISTA_POR_ROL) {
+    if (metodo !== 'GET') throw new ErrorDeApi('Sal de la vista por rol para guardar cambios.', 403, 'vista_solo_lectura');
+    cabeceras[CABECERA_VISTA_POR_ROL] = '1';
+  }
 
   let respuesta: Response;
   try {
-    respuesta = await fetch(construirUrl(ruta, opciones.query), { method: metodo, credentials: 'include', headers: cabeceras, body: opciones.cuerpo, ...(opciones.signal ? { signal: opciones.signal } : {}) });
+    respuesta = await fetch(construirUrl(ruta, opciones.query), { method: metodo, credentials: 'include', headers: cabeceras, body: opciones.cuerpo, ...(vista ? { cache: 'no-store' } : {}), ...(opciones.signal ? { signal: opciones.signal } : {}) });
   } catch (err) {
     const detalle = err instanceof Error ? err.message : String(err);
     throw new ErrorDeApi(`No hay conexión con el servidor (${detalle}).`, 0, 'sin_conexion');

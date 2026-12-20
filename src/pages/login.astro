@@ -48,15 +48,15 @@ const modoServidor = import.meta.env.PUBLIC_USAR_API === 'true';
         <div class="bg-marca h-1"></div>
         <div class="p-6">
         <h1 class="text-base font-semibold text-slate-900 dark:text-white">Acceso del personal</h1>
-        <form id="form-login" class="mt-5 space-y-4">
+        <form id="form-login" method="post" class="mt-5 space-y-4">
           <div>
             <label for="login-email" class="block text-xs font-medium text-slate-600 dark:text-slate-400">Correo electrónico</label>
-            <input id="login-email" type="email" required autocomplete="email" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
+            <input id="login-email" name="username" type="email" required autocomplete="username" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
           </div>
           <div>
             <label for="login-password" class="block text-xs font-medium text-slate-600 dark:text-slate-400">Contraseña</label>
             <div class="relative mt-1">
-              <input id="login-password" type="password" required autocomplete="current-password" class="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-3 pr-11 text-base text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
+              <input id="login-password" name="password" type="password" required autocomplete="current-password" class="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-3 pr-11 text-base text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
               <button
                 id="login-ver-password"
                 type="button"

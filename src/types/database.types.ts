@@ -155,6 +155,7 @@ export interface UnidadProducto {
   vendida_en?: string | null;
   /** Precio vigente incluido al consultar una etiqueta individual. */
   precio_catalogo?: Pick<Producto, 'moneda_precio' | 'precio_bs' | 'precio_venta'>;
+  producto_cashea?: Pick<Producto, 'id' | 'nombre' | 'codigo_barras' | 'categoria' | 'referencia' | 'imagen_url' | 'moneda_precio' | 'precio_bs' | 'precio_venta' | 'created_at'>;
   /** Cuándo se imprimió su etiqueta; null = todavía no tiene etiqueta pegada */
   impresa_en?: string | null;
   /** Cuántas veces se volvió a imprimir su etiqueta después de la primera (se despegó, se perdió o salió mal) */
@@ -217,6 +218,11 @@ export interface ProductoConRelaciones extends Producto {
   modelos_compatibles: ModeloTelefono[];
   /** Solo en la vista "Todos los locales" (administrador): stock de cada local, por id de local */
   stock_por_local?: Record<string, number>;
+}
+
+export interface ProductoCantidadCashea {
+  producto: Pick<Producto, 'id' | 'nombre' | 'codigo_barras' | 'categoria' | 'referencia' | 'imagen_url' | 'moneda_precio' | 'precio_bs' | 'precio_venta' | 'created_at' | 'control_por_cantidad'>;
+  locales: { id: string; nombre: string; stock: number }[];
 }
 
 export interface ProductoStockBajo {
@@ -282,6 +288,10 @@ export interface VentaItem {
   instalacion_usd?: number;
   /** Códigos de las unidades concretas que salieron (migración 0033); las ventas anteriores no lo traen */
   unidades?: string[];
+  /** Piezas de Cashea que salieron de otro local, por código de etiqueta. */
+  origenes_unidades?: Record<string, { local_id: string; local_nombre?: string }>;
+  /** Local de origen de las unidades sin etiqueta individual de esta línea Cashea. */
+  origen_cantidad?: { local_id: string; local_nombre?: string };
   /** Solo al enviar la venta: cuáles de esas unidades se eligieron a mano (la etiqueta no se leía) y la autorización firmada de un supervisor */
   codigos_manuales?: string[];
   autorizacion_codigo?: string;

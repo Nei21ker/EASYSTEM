@@ -128,8 +128,9 @@ describe('calcularEsperadoCuadre (lo calcula el servidor)', () => {
   it('quién puede consultarlo', async () => {
     await calcularEsperadoCuadre(env, sG, vidrios, DIA);
     await rechazo(calcularEsperadoCuadre(env, sEV, accesorios, DIA), 403);
-    await rechazo(calcularEsperadoCuadre(env, sV, accesorios, DIA), 403);
-    await rechazo(calcularEsperadoCuadre(env, sC, accesorios, DIA), 403);
+    expect(await calcularEsperadoCuadre(env, sV, accesorios, DIA)).toEqual(expect.any(Array));
+    expect(await calcularEsperadoCuadre(env, sC, accesorios, DIA)).toEqual(expect.any(Array));
+    await rechazo(calcularEsperadoCuadre(env, sV, vidrios, DIA), 403);
   });
 
   it('una fecha inválida se rechaza', async () => {
@@ -231,12 +232,14 @@ describe('reabrir', () => {
 describe('quién ve y quién hace cada cuadre', () => {
   const borrador = (localId: string) => ({ localId, fecha: DIA, contado: [], fotos: [], notas: null, cerrar: false });
 
-  it('el encargado hace el de SU local, no el de otro; vendedor, técnico y contador ninguno', async () => {
+  it('encargado, vendedor y técnico pueden hacer el cuadre de su local; el contador elige un local vigente', async () => {
     await guardarCuadre(env, sEA, borrador(accesorios));
-    await rechazo(guardarCuadre(env, sEA, borrador(vidrios)), 403);
-    await rechazo(guardarCuadre(env, sV, borrador(accesorios)), 403);
-    await rechazo(guardarCuadre(env, sT, borrador(accesorios)), 403);
-    await rechazo(guardarCuadre(env, sC, borrador(accesorios)), 403);
+    for (const sesion of [sEA, sV, sT]) {
+      expect(await guardarCuadre(env, sesion, borrador(accesorios))).toMatchObject({ local_id: accesorios });
+      await rechazo(guardarCuadre(env, sesion, borrador(vidrios)), 403);
+    }
+    expect(await guardarCuadre(env, sC, borrador(vidrios))).toMatchObject({ local_id: vidrios });
+    await rechazo(listarVentasDelCuadre(env, sC, vidrios, DIA), 403);
   });
 
   it('el administrador y el gerente hacen y ven los de todos los locales', async () => {
@@ -246,14 +249,14 @@ describe('quién ve y quién hace cada cuadre', () => {
     expect(await listarCuadresDelDia(env, sG, DIA)).toHaveLength(2);
   });
 
-  it('el encargado solo ve el de su local; los demás roles reciben 403', async () => {
+  it('los roles de un local solo ven su propio cuadre; el contador ve los locales vigentes', async () => {
     await guardarCuadre(env, sA, borrador(accesorios));
     await guardarCuadre(env, sA, borrador(vidrios));
     expect((await listarCuadresDelDia(env, sEA, DIA)).map((c) => c.local_id)).toEqual([accesorios]);
     expect(await obtenerCuadre(env, sEA, accesorios, DIA)).not.toBeNull();
     await rechazo(obtenerCuadre(env, sEA, vidrios, DIA), 403);
-    await rechazo(listarCuadresDelDia(env, sV, DIA), 403);
-    await rechazo(listarCuadresDelDia(env, sC, DIA), 403);
+    expect((await listarCuadresDelDia(env, sV, DIA)).map((c) => c.local_id)).toEqual([accesorios]);
+    expect(await listarCuadresDelDia(env, sC, DIA)).toHaveLength(2);
   });
 
   it('un día sin cuadre devuelve null', async () => {
@@ -265,6 +268,7 @@ describe('quién ve y quién hace cada cuadre', () => {
     await env.DB.prepare("UPDATE locales SET subscription_status = 'SUSPENDED' WHERE id = ?").bind(accesorios).run();
     await rechazo(guardarCuadre(env, sEA, borrador(accesorios)), 403);
     await rechazo(guardarCuadre(env, sG, borrador(accesorios)), 403);
+    await rechazo(guardarCuadre(env, sC, borrador(accesorios)), 403);
     await guardarCuadre(env, sA, borrador(accesorios));
   });
 });

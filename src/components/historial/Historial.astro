@@ -1,0 +1,22 @@
+---
+import DashboardLayout from '../../layouts/DashboardLayout.astro';
+import PestanasHistorial from '../layout/PestanasHistorial.astro';
+import VentasHistorial from './VentasHistorial.astro';
+import MovimientosHistorial from './MovimientosHistorial.astro';
+
+interface Props {
+  inicial: 'ventas' | 'movimientos';
+}
+
+const { inicial } = Astro.props;
+---
+
+<DashboardLayout titulo="Historial" subtitulo="Historial de ventas y movimientos de inventario" roles={['administrador', 'gerente', 'supervisor', 'utility', 'encargado']}>
+  <PestanasHistorial activa={inicial} />
+  <section id="historial-ventas-panel" hidden={inicial === 'movimientos'}>
+    <VentasHistorial />
+  </section>
+  <section id="historial-movimientos-panel" hidden={inicial !== 'movimientos'}>
+    <MovimientosHistorial />
+  </section>
+</DashboardLayout>

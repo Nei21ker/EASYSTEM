@@ -216,7 +216,7 @@ const claseCampo =
     try {
       const { hoy, ultima } = await inventoryService.obtenerTasaVigente();
       mostrarTasa(hoy, ultima);
-      if (hoy) return;
+      if (hoy || sesion.vistaPorRol) return;
       if ((!navigator.onLine || inventoryService.obtenerEstadoConexion().baseDatosIndisponible) &&
           ultima && window.location.pathname.replace(/\/$/, '') === '/ventas') {
         tasaActual.set(ultima.tasa);

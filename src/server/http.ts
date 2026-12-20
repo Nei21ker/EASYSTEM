@@ -3,9 +3,10 @@
 import type { APIRoute } from 'astro';
 import type { z } from 'zod';
 import { env } from 'cloudflare:workers';
-import { cargarSesion, type Sesion } from './authz';
+import { cargarSesion, cargarSesionReal, type Sesion } from './authz';
 import type { Entorno } from './entorno';
 import { ErrorApi, baseDatosNoDisponible, esCuotaD1Agotada } from './errores';
+import { errorSoloLectura, esLectura } from './vistaPorRol';
 
 export interface Contexto {
   env: Entorno;
@@ -71,18 +72,20 @@ export function exigirOrigenPropio(request: Request): void {
   if (ajeno) throw new ErrorApi(403, 'La petición no viene de este sitio.', 'origen_invalido');
 }
 
-export function conSesion(manejador: (contexto: Contexto) => Promise<unknown>): APIRoute {
+export function conSesion(manejador: (contexto: Contexto) => Promise<unknown>, opciones: { gestionarVistaPorRol?: true } = {}): APIRoute {
   return async ({ request, params }) => {
     try {
       exigirOrigenPropio(request);
       const entorno = env as unknown as Entorno;
-      const sesion = await cargarSesion(entorno, request);
+      const sesion = await (opciones.gestionarVistaPorRol ? cargarSesionReal : cargarSesion)(entorno, request);
+      if (sesion.vistaPorRol && !esLectura(request)) throw errorSoloLectura();
       // Clave temporal (la puso otra persona): hasta cambiarla no se atiende nada más que el cambio de clave
       if (sesion.debeCambiarClave && new URL(request.url).pathname !== '/api/cuenta/clave') {
         throw new ErrorApi(403, 'Debes cambiar tu contraseña temporal antes de continuar.', 'debe_cambiar_clave');
       }
       const resultado = await manejador({ env: entorno, sesion, request, params });
       if (resultado instanceof Response) return resultado;
+      if (sesion.vistaPorRol) return Response.json(resultado ?? { ok: true }, { headers: { 'Cache-Control': 'private, no-store' } });
       return request.method === 'GET' ? await respuestaLectura(request, resultado) : Response.json(resultado ?? { ok: true });
     } catch (err) {
       return respuestaError(err);

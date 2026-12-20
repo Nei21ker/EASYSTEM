@@ -16,7 +16,7 @@
 // sincronizarPendientes(). Ver ConnectionStatus.astro para el indicador de UI.
 import { modoServidor } from './modo';
 import { categoriaDeForros, UMBRAL_FORROS, type ConsultaCampanaStock } from '../utils/alertasStock';
-import { puedeGuardarPrecioDeCaja } from './permisosPrecios';
+import { puedeDescontarPrecioSinClave, puedeGuardarPrecioDeCaja } from './permisosPrecios';
 import type { ColorLocal } from '../types/apariencia';
 import { esErrorDeRed } from '../utils/red';
 import { normalizarPromotor, type PromotorNormalizado } from '../utils/promotor';
@@ -24,8 +24,28 @@ import { CLIENTE_SIN_DATOS, clienteVacio } from '../utils/clienteSinDatos';
 import { prepararItemsDevueltos, type LineaDevuelta } from '../utils/devoluciones';
 import { descripcionInstalacionPromotor, hayInstalacionDelPromotor, instalacionDelPromotor, limpiarInstalacion, totalDeItems } from '../utils/instalacion';
 import { prepararCashea } from '../utils/cashea';
-import { baseDatosSinConexion, ErrorDeApi, EVENTO_ESTADO_BASE_DATOS } from './api';
-import { guardarVentaPendiente, leerVentasPendientes, PREFIJO_VENTA_PENDIENTE, quitarVentaPendiente, type VentaPendiente } from './ventasPendientes';
+import { baseDatosSinConexion, ErrorDeApi } from './api';
+import { vistaPorRolActiva } from './vistaPorRol';
+import { leerVentasPendientes } from './ventasPendientes';
+import { ajustarPagos, validarVuelto } from './inventory/paymentHelpers';
+import { crearServicioNomina } from './inventory/payrollService';
+import { crearServicioTecnico } from './inventory/servicioTecnicoService';
+import {
+  aplicarPendientesAProductos,
+  comoVentaPendiente,
+  encolarMovimientoPendiente,
+  fijarVendedorColaPos,
+  guardarCache,
+  guardarColaTasas,
+  guardarColaVentas,
+  leerCache,
+  leerColaTasas,
+  leerColaVentas,
+  LS_CACHE_PRODUCTOS,
+  obtenerEstadoConexion,
+  registrarVentaPos,
+  type VentaRegistrada,
+} from './inventory/offlineQueue';
 import { partirEnTandas } from '../utils/tandas';
 import type { ResultadoEliminacion } from './db/productos';
 import * as productosDb from './db/productos';
@@ -39,14 +59,10 @@ import * as tasasDb from './db/tasas';
 import * as devolucionesDb from './db/devoluciones';
 import * as localesDb from './db/locales';
 import { nombreConSede, normalizarLocalNuevo, type DatosLocal } from '../utils/local';
-import * as ordenesDb from './db/ordenes';
-import type { NuevaEspera, RepuestoDisponible, VentaDelCuadre } from '../types/database.types';
-import { permiteOrigenRepuesto } from '../utils/origenRepuestos';
-import * as nominaDb from './db/nomina';
+import type { NuevaEspera, VentaDelCuadre } from '../types/database.types';
 import { LIMITE_RETIRO_LOCAL, MOTIVO_RETIRO_LOCAL, RETIRO_NO_COINCIDE, type ExistenciasConfirmadas } from '../utils/retiroLocal';
 import type { ResultadoRetiroLocal } from './db/productos';
-import type { DatosPagoSemanal, NominaSemanal, PagoSemanal } from '../types/nominaSemanal';
-import { descuentoGuardado, descuentosGuardados, fechaEuroSemana, horaCaracas, moverFechaNomina, pagoConDescuentos, semanaNomina } from '../utils/nominaSemanal';
+import type { PagoSemanal } from '../types/nominaSemanal';
 import * as unidadesDb from './db/unidades';
 import * as correccionesDb from './db/correcciones';
 import type { AltaCorreccion, ReingresoCorreccion } from '../types/correcciones';
@@ -55,17 +71,15 @@ import * as trasladosDb from './db/traslados';
 import * as cuadresDb from './db/cuadres';
 import * as clientesDb from './db/clientes';
 import type { ProductoConInventario } from './db/productos';
-import { esGerencia, esGlobal, listarUsuarios, puedeElegirLocal, veTodosLosLocales, leerSuscripcionesLocales, obtenerSesionActual, verificarSupervisorDemo, type SesionUsuario } from './auth';
+import { esGerencia, esGlobal, puedeElegirLocal, veTodosLosLocales, leerSuscripcionesLocales, obtenerSesionActual, verificarSupervisorDemo, type SesionUsuario } from './auth';
 import { $contextoLocal, type ContextoLocal } from '../stores/local';
 import { ALCANCE_TODOS, LOCAL_ACCESORIOS_ID, LOCAL_SERVICIO_TECNICO_ID, LOCAL_VIDRIOS_ID, localVigente, localesPorDefecto, agregarLocalesFaltantes, puedeOperarLocalRestringido } from './constantes-locales';
 import type { MovimientoConProducto } from './db/movimientos';
 import { coincideBusquedaMovimiento, filtroDeTipo, offsetHistorialMovimientos, terminosBusquedaMovimientos, type FiltroHistorialMovimientos } from '../utils/movimientos';
 import { productosMock, modelosMock, movimientosMock, empleadosMock, promotoresMock } from './mock-data';
-import { pagoBaseQuincenal, totalPago, validarAjustes } from '../utils/nomina';
 import { imagenDemoParaProducto } from './imagenes-demo';
 import { construirCodigoUnidad, construirReferencia, esCodigoUnidad, esPrefijoValido, generarCodigosInternos, normalizarCodigoUnidad, sugerirPrefijo } from '../utils/codigos';
 import { esperadoDelDia, problemaParaCerrar, rangoDelDia, ventaDelCuadre } from '../utils/cuadre';
-import { errorDeCobro, repartoDeCobro, repuestosDeOrdenUsd, validarPagosCobro } from '../utils/servicioTecnico';
 import { convertirABs, fechaLocalISO } from '../utils/format';
 import { normalizarNombre } from '../utils/altaRapida';
 import { esPorCantidad, UMBRAL_CLAVE_DANADOS } from '../utils/controlPorCantidad';
@@ -106,7 +120,6 @@ import type {
   DineroEntregado,
   Empleado,
   EsperadoCuadre,
-  EstadoOrdenServicio,
   FilaAltaRapida,
   FotoCuadre,
   InventarioLocal,
@@ -116,7 +129,6 @@ import type {
   MotivoMerma,
   ResultadoReseteoReportes,
   ResultadoEliminacionVentas,
-  ResultadoReseteoServicio,
   ResultadoReseteoVentas,
   ModeloTelefono,
   MovimientoInventario,
@@ -124,20 +136,13 @@ import type {
   ProductoConRelaciones,
   ProductoCreadoRapido,
   NuevaDevolucion,
-  NuevaOrdenServicio,
   NuevaTasa,
   NuevaVenta,
   LineaReventa,
-  NuevoEmpleado,
   Nomina,
-  ProductoReventa,
   OrdenServicio,
-  CobroOrdenServicio,
-  ResultadoPagoTecnico,
-  TecnicoDeLocal,
   PagoVenta,
   ProductoStockBajo,
-  RepuestoOrden,
   TasaCambio,
   TipoFotoCuadre,
   TipoMovimiento,
@@ -150,6 +155,12 @@ import type {
   Venta,
   VentaItem,
 } from '../types/database.types';
+
+export { obtenerEstadoConexion, sincronizarPendientes, suscribirseAEstadoConexion } from './inventory/offlineQueue';
+export type { EstadoConexion, VentaRegistrada } from './inventory/offlineQueue';
+export { ajustarPagos, validarVuelto } from './inventory/paymentHelpers';
+export type { DatosPagoIndependiente, DatosPagoQuincenal } from './inventory/payrollService';
+export { ESTADOS_ORDEN, type DatosNuevaOrden } from './inventory/servicioTecnicoService';
 
 // ----------------------------------------------------------------------------
 // LocalStorage: esquema y persistencia (modo demo, sin servidor)
@@ -501,53 +512,15 @@ export function reiniciarDatosLocales() {
 }
 
 // ----------------------------------------------------------------------------
-// Resiliencia offline (modo servidor)
+// Caché de lecturas (modo servidor)
 // ----------------------------------------------------------------------------
-const LS_CACHE_PRODUCTOS = 'easystem:cache:productos';
 const LS_CACHE_MODELOS = 'easystem:cache:modelos';
 const LS_CACHE_MOVIMIENTOS = 'easystem:cache:movimientos';
-const LS_COLA_SYNC = 'easystem:cola-sync';
-const LS_COLA_VENTAS = 'easystem:cola-ventas';
 const LS_CACHE_TASA = 'easystem:cache:tasa';
-const LS_COLA_TASAS = 'easystem:cola-tasas';
 const LS_CACHE_VENTAS = 'easystem:cache:ventas';
 const LS_CACHE_DEVOLUCIONES = 'easystem:cache:devoluciones';
 const LS_CACHE_UNIDADES_POS = 'easystem:cache:unidades-pos:';
 const LS_CACHE_ESPERA_POS = 'easystem:cache:espera-pos:';
-const EVENTO_CONEXION = 'easystem:conexion-cambio';
-let vendedorColaPos: string | undefined;
-let sincronizacionEnCurso: Promise<{ sincronizados: number; pendientes: number }> | undefined;
-const cobrosEnCurso = new Set<string>();
-
-function notificarColaPos(): void {
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event(EVENTO_CONEXION));
-}
-
-function envioPosIncierto(err: unknown): boolean {
-  return !(err instanceof ErrorDeApi) || err.status === 0 || err.status === 408 || err.status === 429 || err.status >= 500;
-}
-
-interface MovimientoPendiente {
-  id: string;
-  producto_id: string;
-  tipo: TipoMovimiento;
-  cantidad: number;
-  motivo?: string;
-  /** Local del movimiento (los pendientes guardados antes del multi-local no lo traen: eran del Local Accesorios) */
-  local_id?: string;
-  /** Unidades concretas del movimiento, si se indicaron */
-  unidad_codigos?: string[];
-  encolado_en: string;
-}
-
-function leerCache<T>(clave: string): T | null {
-  try {
-    const raw = localStorage.getItem(clave);
-    return raw ? (JSON.parse(raw) as T) : null;
-  } catch {
-    return null;
-  }
-}
 
 async function leerRegistrosCacheadosPorLocal<T extends { local_id?: string }>(clave: string): Promise<T[]> {
   const sesion = await obtenerSesionActual();
@@ -555,261 +528,6 @@ async function leerRegistrosCacheadosPorLocal<T extends { local_id?: string }>(c
   return (leerCache<T[]>(clave) ?? []).filter((fila) =>
     puedeOperarLocalRestringido(fila.local_id ?? LOCAL_ACCESORIOS_ID, sesion.rol, sesion.id) &&
     (sesion.rol !== 'utility' || !sesion.local_id || fila.local_id === sesion.local_id));
-}
-
-function guardarCache(clave: string, valor: unknown) {
-  try {
-    localStorage.setItem(clave, JSON.stringify(valor));
-  } catch (err) {
-    console.error('[EASYSTEM] No se pudo actualizar la caché offline.', clave, err);
-  }
-}
-
-function leerColaSync(): MovimientoPendiente[] {
-  return leerCache<MovimientoPendiente[]>(LS_COLA_SYNC) ?? [];
-}
-
-function guardarColaSync(cola: MovimientoPendiente[]) {
-  guardarCache(LS_COLA_SYNC, cola);
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event(EVENTO_CONEXION));
-}
-
-/** Registros de venta (cliente + tipo de cobro) que no se pudieron guardar por falta de red. */
-function leerColaVentas(): NuevaVenta[] {
-  return leerCache<NuevaVenta[]>(LS_COLA_VENTAS) ?? [];
-}
-
-function guardarColaVentas(cola: NuevaVenta[]) {
-  guardarCache(LS_COLA_VENTAS, cola);
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event(EVENTO_CONEXION));
-}
-
-/** Tasas del dólar registradas sin conexión, pendientes de enviarse. */
-function leerColaTasas(): TasaCambio[] {
-  return leerCache<TasaCambio[]>(LS_COLA_TASAS) ?? [];
-}
-
-function guardarColaTasas(cola: TasaCambio[]) {
-  guardarCache(LS_COLA_TASAS, cola);
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event(EVENTO_CONEXION));
-}
-
-/** Ajusta el stock en caché (por local) restando/sumando los movimientos aún no sincronizados. */
-function aplicarPendientesAProductos(productos: ProductoConInventario[]): ProductoConInventario[] {
-  const pendientes = [
-    ...leerColaSync(),
-    ...leerVentasPendientes(vendedorColaPos).flatMap(({ venta }) =>
-      venta.items.map((item) => ({ producto_id: item.producto_id, tipo: 'SALIDA' as const, cantidad: item.cantidad, local_id: venta.local_id }))
-    ),
-  ];
-  if (pendientes.length === 0) return productos;
-
-  return productos.map((p) => {
-    const propios = pendientes.filter((m) => m.producto_id === p.id);
-    if (propios.length === 0) return p;
-
-    const inventario = p.inventario.map((i) => ({ ...i }));
-    let total = p.stock_actual;
-    for (const m of propios) {
-      const delta = sumaStock(m.tipo) ? m.cantidad : -m.cantidad;
-      const localId = m.local_id ?? LOCAL_ACCESORIOS_ID;
-      let fila = inventario.find((i) => i.local_id === localId);
-      if (!fila) {
-        fila = { local_id: localId, producto_id: p.id, stock_actual: 0, stock_minimo: 0 };
-        inventario.push(fila);
-      }
-      fila.stock_actual += delta;
-      total += delta;
-    }
-    return { ...p, stock_actual: total, inventario };
-  });
-}
-
-function encolarMovimientoPendiente(input: {
-  producto_id: string;
-  tipo: TipoMovimiento;
-  cantidad: number;
-  motivo?: string;
-  local_id: string;
-  unidad_codigos?: string[];
-}): MovimientoInventario {
-  const pendiente: MovimientoPendiente = { id: `pendiente-${generarId()}`, encolado_en: new Date().toISOString(), ...input };
-  const cola = leerColaSync();
-  cola.push(pendiente);
-  guardarColaSync(cola);
-
-  return {
-    id: pendiente.id,
-    producto_id: pendiente.producto_id,
-    tipo: pendiente.tipo,
-    cantidad: pendiente.cantidad,
-    motivo: pendiente.motivo ?? null,
-    fecha: pendiente.encolado_en,
-    local_id: input.local_id,
-    // Los códigos de unidad los asigna la base de datos al sincronizar
-    unidad_codigos: input.unidad_codigos ?? null,
-  };
-}
-
-/** Reintenta enviar al servidor los movimientos y registros de venta encolados mientras no había conexión. */
-export function sincronizarPendientes(reintentarConflictos = true): Promise<{ sincronizados: number; pendientes: number }> {
-  sincronizacionEnCurso ??= enviarPendientes(reintentarConflictos).finally(() => { sincronizacionEnCurso = undefined; });
-  return sincronizacionEnCurso;
-}
-
-async function enviarPendientes(reintentarConflictos: boolean): Promise<{ sincronizados: number; pendientes: number }> {
-  if (!modoServidor) return { sincronizados: 0, pendientes: 0 };
-
-  vendedorColaPos = (await obtenerSesionActual())?.id;
-  const cola = leerColaSync();
-  const colaVentas = leerColaVentas();
-  const colaTasas = leerColaTasas();
-  const colaPos = leerVentasPendientes(vendedorColaPos);
-  if (cola.length === 0 && colaVentas.length === 0 && colaTasas.length === 0 && colaPos.length === 0) return { sincronizados: 0, pendientes: 0 };
-
-  let sincronizados = 0;
-  const restantes: MovimientoPendiente[] = [];
-
-  for (const pendiente of cola) {
-    try {
-      await movimientosDb.registrarMovimiento({
-        producto_id: pendiente.producto_id,
-        tipo: pendiente.tipo,
-        cantidad: pendiente.cantidad,
-        motivo: pendiente.motivo,
-        local_id: pendiente.local_id ?? LOCAL_ACCESORIOS_ID,
-        unidad_codigos: pendiente.unidad_codigos,
-      });
-      sincronizados++;
-    } catch (err) {
-      if (esErrorDeRed(err)) {
-        restantes.push(pendiente); // seguimos sin red: reintentar en la próxima pasada
-      } else {
-        console.error('[EASYSTEM] Un movimiento pendiente fue rechazado al sincronizar y se descartó:', pendiente, err);
-      }
-    }
-  }
-  guardarColaSync(restantes);
-
-  const tasasRestantes: TasaCambio[] = [];
-  for (const pendiente of colaTasas) {
-    try {
-      await tasasDb.insertarTasa({ fecha: pendiente.fecha, tasa: pendiente.tasa, registrado_nombre: pendiente.registrado_nombre });
-      sincronizados++;
-    } catch (err) {
-      if (esErrorDeRed(err)) {
-        tasasRestantes.push(pendiente);
-      } else {
-        console.error('[EASYSTEM] Una tasa de cambio pendiente fue rechazada al sincronizar y se descartó:', pendiente, err);
-      }
-    }
-  }
-  guardarColaTasas(tasasRestantes);
-  if (colaTasas.length !== tasasRestantes.length) {
-    window.dispatchEvent(new CustomEvent('easystem:datos-cambiaron', { detail: { tabla: 'tasas_cambio' } }));
-  }
-
-  const ventasRestantes: NuevaVenta[] = [];
-  for (const venta of colaVentas) {
-    try {
-      await ventasDb.insertarVenta({ ...venta, local_id: venta.local_id ?? LOCAL_ACCESORIOS_ID });
-      sincronizados++;
-    } catch (err) {
-      if (esErrorDeRed(err)) {
-        ventasRestantes.push(venta);
-      } else {
-        console.error('[EASYSTEM] Un registro de venta pendiente fue rechazado al sincronizar y se descartó:', venta, err);
-      }
-    }
-  }
-  guardarColaVentas(ventasRestantes);
-
-  for (const pendiente of colaPos) {
-    const { venta } = pendiente;
-    const { id } = venta.operacion_pos;
-    if (cobrosEnCurso.has(id) || (pendiente.error && !reintentarConflictos)) continue;
-    try {
-      const confirmada = await confirmarVentaPos(venta);
-      if (!confirmada) break;
-      sincronizados++;
-    } catch (err) {
-      if (err instanceof ErrorDeApi && err.status === 401) break;
-      if (leerVentasPendientes(vendedorColaPos).some((p) => p.venta.operacion_pos.id === id)) {
-        guardarVentaPendiente({ venta, error: err instanceof Error ? err.message : 'No se pudo sincronizar la venta.' });
-      }
-    }
-  }
-  notificarColaPos();
-  if (sincronizados) window.dispatchEvent(new Event('easystem:ventas-sincronizadas'));
-  return { sincronizados, pendientes: obtenerEstadoConexion().pendientes };
-}
-
-export interface EstadoConexion {
-  online: boolean;
-  baseDatosIndisponible: boolean;
-  pendientes: number;
-  enRevision: number;
-  usaServidor: boolean;
-}
-
-export function obtenerEstadoConexion(): EstadoConexion {
-  const ventasPos = modoServidor ? leerVentasPendientes(vendedorColaPos) : [];
-  return {
-    online: typeof navigator === 'undefined' ? true : navigator.onLine,
-    baseDatosIndisponible: modoServidor && baseDatosSinConexion(),
-    pendientes: modoServidor ? ventasPos.length + leerColaSync().length + leerColaVentas().length + leerColaTasas().length : 0,
-    enRevision: ventasPos.filter((p) => p.error).length,
-    usaServidor: modoServidor,
-  };
-}
-
-/** Notifica cambios de conectividad/cola y dispara auto-sync al reconectar. Devuelve función para desuscribirse. */
-export function suscribirseAEstadoConexion(callback: (estado: EstadoConexion) => void): () => void {
-  const notificar = () => callback(obtenerEstadoConexion());
-  const alReconectar = async () => {
-    try {
-      await sincronizarPendientes(false);
-    } catch (err) {
-      console.error('[EASYSTEM] No se pudo completar la sincronización.', err);
-    } finally {
-      notificar();
-    }
-  };
-  const alVolver = () => {
-    if (!document.hidden && navigator.onLine) void alReconectar();
-  };
-  const intervalo = modoServidor ? window.setInterval(() => {
-    const estado = obtenerEstadoConexion();
-    if (estado.pendientes > estado.enRevision) alVolver();
-  }, 30_000) : undefined;
-  const alCambiarAlmacenamiento = (evento: StorageEvent) => {
-    if (evento.key?.startsWith(PREFIJO_VENTA_PENDIENTE)) notificar();
-  };
-
-  window.addEventListener('online', notificar);
-  window.addEventListener('online', alReconectar);
-  window.addEventListener('offline', notificar);
-  window.addEventListener(EVENTO_CONEXION, notificar);
-  window.addEventListener(EVENTO_ESTADO_BASE_DATOS, notificar);
-  window.addEventListener('storage', alCambiarAlmacenamiento);
-  document.addEventListener('visibilitychange', alVolver);
-  notificar();
-  if (modoServidor) void obtenerSesionActual().then((sesion) => {
-    vendedorColaPos = sesion?.id;
-    notificar();
-    alVolver();
-  }).catch(() => {});
-
-  return () => {
-    window.removeEventListener('online', notificar);
-    window.removeEventListener('online', alReconectar);
-    window.removeEventListener('offline', notificar);
-    window.removeEventListener(EVENTO_CONEXION, notificar);
-    window.removeEventListener(EVENTO_ESTADO_BASE_DATOS, notificar);
-    window.removeEventListener('storage', alCambiarAlmacenamiento);
-    document.removeEventListener('visibilitychange', alVolver);
-    window.clearInterval(intervalo);
-  };
 }
 
 // ----------------------------------------------------------------------------
@@ -928,7 +646,7 @@ async function cargarContexto(): Promise<ContextoLocal | null> {
   if (puedeElegirLocal(sesion.rol, sesion.local_id)) {
     let guardado: string | null = null;
     try {
-      guardado = localStorage.getItem(LS_LOCAL_ACTIVO);
+      guardado = localStorage.getItem(sesion.vistaPorRol ? LS_LOCAL_ACTIVO + ':vista-por-rol' : LS_LOCAL_ACTIVO);
     } catch {
       /* sin almacenamiento: vista "Todos" */
     }
@@ -962,7 +680,7 @@ export function cambiarLocalActivo(alcance: string): void {
   if (alcance === ALCANCE_TODOS ? !veTodosLosLocales(contexto.sesion.rol, contexto.sesion.local_id)
     : !contexto.locales.some(l => l.id === alcance && (contexto.sesion.rol === 'administrador' || localVigente(l)))) return;
   try {
-    localStorage.setItem(LS_LOCAL_ACTIVO, alcance);
+    localStorage.setItem(vistaPorRolActiva() ? LS_LOCAL_ACTIVO + ':vista-por-rol' : LS_LOCAL_ACTIVO, alcance);
   } catch {
     /* sin almacenamiento: no se recuerda, pero se aplica */
   }
@@ -985,6 +703,7 @@ async function alcanceActual(): Promise<Alcance> {
 
 /** El local concreto sobre el que se va a escribir; si no hay uno (vista "Todos" o sin local asignado) lanza un error accionable. */
 async function exigirLocal(accion: string): Promise<string> {
+  if (vistaPorRolActiva()) throw new ErrorDeApi('Sal de la vista por rol para guardar cambios.', 403, 'vista_solo_lectura');
   const alcance = await alcanceActual();
   if (alcance.localId) return alcance.localId;
   const contexto = await obtenerContextoLocal();
@@ -1165,6 +884,7 @@ export async function obtenerUnidadPorCodigo(codigo: string, ubicar = false): Pr
 let preparacionEtiquetasPos: Promise<void> | undefined;
 
 export function prepararEtiquetasPos(): Promise<void> {
+  if (vistaPorRolActiva()) return Promise.resolve();
   preparacionEtiquetasPos ??= descargarEtiquetasPos().finally(() => { preparacionEtiquetasPos = undefined; });
   return preparacionEtiquetasPos;
 }
@@ -1200,7 +920,7 @@ export async function listarEsperaParaPos(): Promise<Pendiente[]> {
   }
 }
 
-export async function obtenerUnidadParaPos(codigo: string): Promise<UnidadProducto | null> {
+export async function obtenerUnidadParaPos(codigo: string, casheaEntreLocales = false): Promise<UnidadProducto | null> {
   if (!modoServidor) return obtenerUnidadPorCodigo(codigo, true);
   const contexto = await obtenerContextoLocal();
   if (!contexto?.local) return null;
@@ -1208,6 +928,7 @@ export async function obtenerUnidadParaPos(codigo: string): Promise<UnidadProduc
   const vendedor = contexto.sesion.id;
   const enCola = leerVentasPendientes(vendedor).some(({ venta }) => venta.items.some((item) => item.unidades?.includes(codigo)));
   if (enCola) throw new Error('Esta pieza ya está en una venta pendiente de sincronizar.');
+  if (casheaEntreLocales) return unidadesDb.obtenerUnidadPorCodigo(codigo, false, local);
   try {
     return await obtenerUnidadPorCodigo(codigo, true);
   } catch (err) {
@@ -1217,6 +938,12 @@ export async function obtenerUnidadParaPos(codigo: string): Promise<UnidadProduc
     if (!producto) return null;
     return { codigo, producto_id: producto, local_id: local, estado: 'DISPONIBLE' } as UnidadProducto;
   }
+}
+
+export async function buscarProductoCantidadCashea(codigo: string) {
+  const contexto = await obtenerContextoLocal();
+  if (!modoServidor || !contexto?.local?.cashea_habilitado) return null;
+  return productosDb.buscarProductoCantidadCashea(codigo, contexto.local.id);
 }
 
 /** Anota que ya se imprimieron las etiquetas de esas unidades (así "etiquetas pendientes" no vuelve a ofrecerlas); con `reimpresion`, que se volvieron a imprimir. */
@@ -2206,6 +1933,7 @@ export async function obtenerTasaVigente(): Promise<EstadoTasa> {
 
 /** Registra la tasa de hoy (nueva fila del historial). Sin conexión se guarda local y se envía al reconectar. */
 export async function registrarTasa(tasa: number, registradoNombre?: string, corregirOficial = false): Promise<TasaCambio> {
+  if (vistaPorRolActiva()) throw new ErrorDeApi('Sal de la vista por rol para guardar cambios.', 403, 'vista_solo_lectura');
   if (!Number.isFinite(tasa) || tasa <= 0 || tasa >= 10_000_000) throw new Error('La tasa debe ser un número mayor a 0.');
 
   const nueva: NuevaTasa = {
@@ -2392,6 +2120,7 @@ function aplicarMovimientoDemo(db: LocalDB, input: DatosMovimientoManual, local_
 }
 
 export async function registrarMovimiento(input: DatosMovimientoManual): Promise<MovimientoInventario> {
+  if (vistaPorRolActiva()) throw new ErrorDeApi('Sal de la vista por rol para guardar cambios.', 403, 'vista_solo_lectura');
   if (input.cantidad <= 0) throw new Error('La cantidad debe ser mayor a 0.');
   const local_id = input.local_id ?? (await exigirLocal('registrar el movimiento de stock'));
 
@@ -2425,7 +2154,7 @@ export async function registrarMovimiento(input: DatosMovimientoManual): Promise
     }
 
     console.warn('[EASYSTEM] Sin conexión con el servidor; el movimiento se guardó localmente para sincronizar después.', err);
-    return encolarMovimientoPendiente(registro);
+    return encolarMovimientoPendiente(registro, generarId());
   }
 }
 
@@ -2532,7 +2261,7 @@ export async function autorizarPrecioVenta(pedido: { email?: string; clave?: str
   const sesion = await obtenerSesionActual();
   const hayDescuento = modo !== 'divisas' && pedido.lineas.some((l) => precioDeVentaMixto(db.productos.find((p) => p.id === l.producto_id)?.precio_venta ?? 0, modo === 'mixto' ? l.precioLocal ?? null : l.precio, null).descuento);
   // Un precio MAYOR (promotor o del local): sin contraseña (quien vende lo anota solo). Solo un descuento la pide (salvo el de divisas).
-  const sinClave = modo === 'divisas' || (!pedido.clave && (!hayDescuento || esGlobal(sesion?.rol)));
+  const sinClave = modo === 'divisas' || (!pedido.clave && (!hayDescuento || puedeDescontarPrecioSinClave(sesion?.rol)));
   const supervisor = sinClave ? (hayDescuento && sesion ? { id: sesion.id, nombre: sesion.nombre } : { id: null, nombre: null }) : verificarSupervisorDemo(pedido.email, pedido.clave ?? '', local_id, hayDescuento);
   if (!supervisor) {
     throw new Error(hayDescuento ? 'Contraseña incorrecta: un precio menor al del catálogo solo lo autoriza un gerente o un administrador.' : 'Contraseña incorrecta: debe ser la de un encargado de este local, un gerente o un administrador.');
@@ -3322,67 +3051,6 @@ function anotarComisionPromotorDemo(db: LocalDB, venta: Venta, p: PromotorNormal
   });
 }
 
-/** Venta ya guardada. `pendienteSincronizar`: se hizo sin conexión y el folio se asignará al sincronizar (folio = 0). */
-export type VentaRegistrada = Venta & { pendienteSincronizar?: boolean; errorSincronizacion?: string };
-
-function comoVentaPendiente({ venta, error }: VentaPendiente): VentaRegistrada {
-  return { ...venta, id: venta.operacion_pos.id, folio: 0, pendienteSincronizar: true, errorSincronizacion: error };
-}
-
-async function confirmarVentaPos(venta: VentaPendiente['venta']): Promise<Venta | null> {
-  const id = venta.operacion_pos.id;
-  cobrosEnCurso.add(id);
-  try {
-    const confirmada = await ventasDb.insertarVenta(venta);
-    if (confirmada?.id !== id || !(confirmada.folio > 0)) return null;
-    quitarVentaPendiente(id);
-    return confirmada;
-  } catch (err) {
-    if (envioPosIncierto(err)) return null;
-    throw err;
-  } finally {
-    cobrosEnCurso.delete(id);
-  }
-}
-
-async function registrarVentaPos(registro: VentaPendiente['venta']): Promise<VentaRegistrada> {
-  const id = registro.operacion_pos.id;
-  const vendedor = registro.operacion_pos.vendedor_id;
-  const guardarEnCaja = () => {
-    const pendientes = leerVentasPendientes(vendedor);
-    const codigosPendientes = new Set(pendientes.flatMap(({ venta }) => venta.items.flatMap((item) => item.unidades ?? [])));
-    if (registro.items.some((item) => item.unidades?.some((codigo) => codigosPendientes.has(codigo)))) {
-      throw new Error('Una de estas piezas ya está en una venta pendiente de sincronizar.');
-    }
-    if (navigator.onLine === false || baseDatosSinConexion() || pendientes.some(({ venta }) => venta.local_id === registro.local_id)) {
-      const inventario = aplicarPendientesAProductos(leerCache<ProductoConInventario[]>(LS_CACHE_PRODUCTOS) ?? []);
-      const cantidades = new Map<string, number>();
-      for (const item of registro.items) {
-        const cantidad = (cantidades.get(item.producto_id) ?? 0) + item.cantidad;
-        cantidades.set(item.producto_id, cantidad);
-        const disponible = inventario.find((p) => p.id === item.producto_id)?.inventario.find((i) => i.local_id === registro.local_id)?.stock_actual ?? 0;
-        if (cantidad > disponible) throw new Error(`El stock guardado de «${item.nombre}» en este local es insuficiente.`);
-      }
-    }
-    guardarVentaPendiente({ venta: registro });
-  };
-  if (navigator.locks) await navigator.locks.request(`easystem:guardar-pos:${vendedor}`, guardarEnCaja);
-  else guardarEnCaja();
-  try {
-    if (navigator.onLine && !baseDatosSinConexion()) {
-      const venta = await confirmarVentaPos(registro);
-      if (venta) return venta;
-    }
-    return comoVentaPendiente({ venta: registro });
-  } catch (err) {
-    if (err instanceof ErrorDeApi && err.status === 401) return comoVentaPendiente({ venta: registro });
-    quitarVentaPendiente(id);
-    throw err;
-  } finally {
-    notificarColaPos();
-  }
-}
-
 async function guardarRegistroDeVenta(registro: NuevaVenta, demo?: LocalDB): Promise<VentaRegistrada> {
   if (!modoServidor) {
     const db = demo ?? leerDB();
@@ -3478,44 +3146,6 @@ async function guardarRegistroDeVenta(registro: NuevaVenta, demo?: LocalDB): Pro
   }
 }
 
-/** Valida que el vuelto sea de un tipo permitido y coherente con su moneda. */
-function validarVuelto(vuelto: DineroEntregado | null | undefined, etiqueta: string, permitidos: MetodoPago[]) {
-  if (!vuelto) return;
-  if (!permitidos.includes(vuelto.metodo)) throw new Error(`${etiqueta}: ese tipo de cobro no se puede usar aquí.`);
-  if (!(vuelto.monto_usd > 0)) throw new Error(`${etiqueta} debe ser mayor a 0.`);
-  if (esMetodoBolivares(vuelto.metodo) !== (vuelto.monto_bs != null)) throw new Error(`${etiqueta}: el monto en bolívares no corresponde al tipo de cobro.`);
-}
-
-/**
- * Reparte pagos (y vuelto) en proporción a un total menor (venta que solo se completó en parte);
- * el residuo de centavos va al último pago, de modo que pagos − vuelto = totalNuevo.
- */
-function ajustarPagos(
-  pagos: PagoVenta[],
-  vuelto: DineroEntregado | null,
-  totalAnterior: number,
-  totalNuevo: number,
-  tasa: number
-): { pagos: PagoVenta[]; vuelto: DineroEntregado | null } {
-  const factor = totalAnterior > 0 ? totalNuevo / totalAnterior : 0;
-  const centavos = (n: number) => Math.round(n * 100) / 100;
-  const ajustados = pagos.map((p) => {
-    const usd = centavos(p.monto_usd * factor);
-    const { monto_bs_debido: _redondeo, ...resto } = p; // venta parcial: se reparte todo en proporción, sin el aviso de redondeo
-    return { ...resto, monto_usd: usd, monto_bs: p.monto_bs != null ? convertirABs(usd, tasa) : null };
-  });
-  let vueltoAjustado: DineroEntregado | null = null;
-  if (vuelto) {
-    const usd = centavos(vuelto.monto_usd * factor);
-    if (usd > 0) vueltoAjustado = { ...vuelto, monto_usd: usd, monto_bs: vuelto.monto_bs != null ? convertirABs(usd, tasa) : null };
-  }
-  const neto = ajustados.reduce((suma, p) => suma + p.monto_usd, 0) - (vueltoAjustado?.monto_usd ?? 0);
-  const ultimo = ajustados[ajustados.length - 1];
-  ultimo.monto_usd = centavos(ultimo.monto_usd + (totalNuevo - neto));
-  if (ultimo.monto_bs != null) ultimo.monto_bs = convertirABs(ultimo.monto_usd, tasa);
-  return { pagos: ajustados.filter((p) => p.monto_usd > 0), vuelto: vueltoAjustado };
-}
-
 /**
  * El cobro normal se guarda primero en este equipo y el servidor confirma la venta con su inventario.
  * El demo y los cobros con autorizaciones conservan el flujo de movimientos por línea.
@@ -3607,8 +3237,8 @@ export async function registrarVenta(items: VentaItem[], datos: DatosVenta): Pro
     }
   }
 
-  // Cobro de una venta en espera: debe seguir abierta (se comprueba ANTES de mover el inventario para no descontar dos veces)
-  if (datos.esperaId) {
+  // Cashea en servidor valida la reserva dentro del cobro y recupera una venta ya confirmada al reintentar.
+  if (datos.esperaId && !(cashea && modoServidor)) {
     if (modoServidor && typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('Para cobrar una venta en espera necesitas conexión.');
     const abiertas = await listarEspera();
     const espera = abiertas.find((e) => e.id === datos.esperaId);
@@ -3622,10 +3252,10 @@ export async function registrarVenta(items: VentaItem[], datos: DatosVenta): Pro
   if (conPagoMovil && !/^\d{4}$/.test(referenciaPagoMovil)) throw new Error('Escribe la referencia del pago móvil: son exactamente 4 dígitos.');
 
   const vendedorPos = modoServidor ? contextoVenta?.sesion.id : undefined;
-  const admitePosAtomico = !datos.esperaId &&
+  const admitePosAtomico = (!datos.esperaId || !!cashea) &&
     !danadosVenta && !items.some((item) => item.codigos_manuales?.length || item.instalacion_por === 'PROMOTOR');
   if (cashea && !admitePosAtomico) {
-    throw new Error('Cashea requiere una venta directa con etiquetas válidas y sin bajas ni instalación de promotor.');
+    throw new Error('Cashea requiere etiquetas válidas y una venta sin bajas ni instalación de promotor.');
   }
   if (cashea && modoServidor && (!vendedorPos || navigator.onLine === false || baseDatosSinConexion())) {
     throw new Error('Para registrar Cashea necesitas conexión con el sistema.');
@@ -3633,7 +3263,7 @@ export async function registrarVenta(items: VentaItem[], datos: DatosVenta): Pro
   const operacionPos = vendedorPos && admitePosAtomico
     ? { id: (cashea && datos.operacionCasheaId) || crypto.randomUUID(), vendedor_id: vendedorPos }
     : undefined;
-  if (operacionPos) vendedorColaPos = operacionPos.vendedor_id;
+  if (operacionPos) fijarVendedorColaPos(operacionPos.vendedor_id);
   if (modoServidor && !operacionPos && (!navigator.onLine || baseDatosSinConexion())) {
     throw new Error('Esta venta necesita conexión. Los cobros normales se pueden guardar sin conexión.');
   }
@@ -3809,7 +3439,7 @@ export function corregirPrecioVenta(id: string, datos: CorreccionPrecioVenta) {
   return ventasDb.corregirPrecioVenta(id, datos);
 }
 
-export async function listarVentas(opciones: { desde?: Date; hasta?: Date; limite?: number; localId?: string } = {}): Promise<VentaRegistrada[]> {
+export async function listarVentas(opciones: { desde?: Date; hasta?: Date; limite?: number; localId?: string; soloCashea?: boolean } = {}): Promise<VentaRegistrada[]> {
   const limite = opciones.limite ?? 1000;
   // `localId` fuerza un local concreto (el cuadre de caja de un local que no es el activo)
   const alcance: Alcance = opciones.localId ? { todos: false, localId: opciones.localId } : await alcanceActual();
@@ -3819,15 +3449,16 @@ export async function listarVentas(opciones: { desde?: Date; hasta?: Date; limit
     return (!opciones.desde || t >= opciones.desde.getTime()) && (!opciones.hasta || t <= opciones.hasta.getTime());
   };
   const masNuevasPrimero = (a: { fecha: string }, b: { fecha: string }) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime();
+  const conModalidad = (v: VentaRegistrada) => !opciones.soloCashea || !!v.cashea;
 
   if (!modoServidor) {
-    return (leerDB().ventas ?? []).filter(enRango).filter(delAlcance).sort(masNuevasPrimero).slice(0, limite);
+    return (leerDB().ventas ?? []).filter(enRango).filter(delAlcance).filter(conModalidad).sort(masNuevasPrimero).slice(0, limite);
   }
 
   let remotas: Venta[];
   try {
-    remotas = await ventasDb.listarVentas({ desde: opciones.desde, hasta: opciones.hasta, limite, localId: alcance.localId });
-    if (alcance.todos) guardarCache(LS_CACHE_VENTAS, remotas);
+    remotas = await ventasDb.listarVentas({ desde: opciones.desde, hasta: opciones.hasta, limite, localId: alcance.localId, soloCashea: opciones.soloCashea });
+    if (alcance.todos && !opciones.soloCashea) guardarCache(LS_CACHE_VENTAS, remotas);
   } catch (err) {
     if (!esErrorDeRed(err)) throw err;
     console.warn('[EASYSTEM] Sin conexión con el servidor; usando las ventas guardadas localmente.', err);
@@ -3842,7 +3473,7 @@ export async function listarVentas(opciones: { desde?: Date; hasta?: Date; limit
   ]
     .filter(enRango)
     .filter(delAlcance);
-  return [...pendientes, ...remotas].sort(masNuevasPrimero).slice(0, limite);
+  return [...pendientes, ...remotas].filter(conModalidad).sort(masNuevasPrimero).slice(0, limite);
 }
 
 // ----------------------------------------------------------------------------
@@ -4214,425 +3845,24 @@ export async function registrarDevolucion(datos: DatosDevolucion): Promise<Devol
   return devolucion;
 }
 
-// ----------------------------------------------------------------------------
-// Servicio técnico: órdenes de servicio / reparaciones
-//
-// Una orden recibe el equipo del cliente y su falla, y pasa por Pendiente → En reparación → Listo →
-// Entregado. Los repuestos salen del stock del local de servicio técnico como movimientos SALIDA
-// (quedan en Movimientos como "Repuesto, orden #N"). Solo existen en locales de tipo servicio_tecnico.
-// ----------------------------------------------------------------------------
-export const ESTADOS_ORDEN: { valor: EstadoOrdenServicio; etiqueta: string }[] = [
-  { valor: 'pendiente', etiqueta: 'Pendiente' },
-  { valor: 'en_reparacion', etiqueta: 'En reparación' },
-  { valor: 'listo', etiqueta: 'Listo' },
-  { valor: 'entregado', etiqueta: 'Entregado' },
-];
-
-const LS_CACHE_ORDENES = 'easystem:cache:ordenes';
-
-const totalDeOrden = (repuestos: RepuestoOrden[], manoDeObra: number): number =>
-  Math.round((repuestos.reduce((suma, r) => suma + r.precio_unitario * r.cantidad, 0) + manoDeObra) * 100) / 100;
-
-/** Órdenes del alcance activo (más nuevas primero). */
-export async function listarOrdenesServicio(limite = 500): Promise<OrdenServicio[]> {
-  const alcance = await alcanceActual();
-  const delAlcance = (o: OrdenServicio) => alcance.todos || o.local_id === alcance.localId;
-  const masNuevasPrimero = (a: OrdenServicio, b: OrdenServicio) => new Date(b.recibida_en).getTime() - new Date(a.recibida_en).getTime();
-
-  if (!modoServidor) {
-    const sesion = await obtenerSesionActual();
-    const visible = (o: OrdenServicio) => sesion?.rol !== 'tecnico' || o.tecnico_id === sesion.id;
-    return (leerDB().ordenes ?? []).filter((o) => delAlcance(o) && visible(o)).sort(masNuevasPrimero).slice(0, limite);
-  }
-
-  try {
-    const ordenes = await ordenesDb.listarOrdenes({ limite, localId: alcance.localId });
-    if (alcance.todos) guardarCache(LS_CACHE_ORDENES, ordenes);
-    return ordenes;
-  } catch (err) {
-    if (!esErrorDeRed(err)) throw err;
-    console.warn('[EASYSTEM] Sin conexión con el servidor; usando las órdenes de servicio guardadas localmente.', err);
-    return (leerCache<OrdenServicio[]>(LS_CACHE_ORDENES) ?? []).filter(delAlcance).slice(0, limite);
-  }
-}
-
-async function obtenerOrdenServicio(id: string): Promise<OrdenServicio> {
-  const sesion = modoServidor ? null : await obtenerSesionActual();
-  const orden = modoServidor
-    ? await ordenesDb.obtenerOrden(id)
-    : ((leerDB().ordenes ?? []).find((o) => o.id === id && (sesion?.rol !== 'tecnico' || o.tecnico_id === sesion.id)) ?? null);
-  if (!orden) throw new Error('Orden de servicio no encontrada.');
-  return orden;
-}
-
-/** Guarda cambios de una orden (en LocalStorage también pone las marcas de tiempo que en el servidor pone un trigger). */
-async function guardarCambiosOrden(orden: OrdenServicio, cambios: Partial<OrdenServicio>): Promise<OrdenServicio> {
-  const ahora = new Date().toISOString();
-  const nuevo: Partial<OrdenServicio> = { ...cambios };
-  const repuestos = cambios.repuestos ?? orden.repuestos;
-  const mano = cambios.mano_de_obra_usd ?? orden.mano_de_obra_usd;
-  nuevo.total_usd = totalDeOrden(repuestos, mano);
-
-  if (modoServidor) return ordenesDb.actualizarOrden(orden.id, nuevo);
-
-  const db = leerDB();
-  const guardada = (db.ordenes ?? []).find((o) => o.id === orden.id);
-  if (!guardada) throw new Error('Orden de servicio no encontrada.');
-  Object.assign(guardada, nuevo, { actualizada_en: ahora });
-  if (nuevo.estado === 'listo' && orden.estado !== 'listo') guardada.listo_en = ahora;
-  if (nuevo.estado === 'entregado' && orden.estado !== 'entregado') {
-    guardada.entregada_en = ahora;
-    guardada.listo_en = guardada.listo_en ?? ahora;
-  }
-  guardarDB(db);
-  return guardada;
-}
-
-export interface DatosNuevaOrden {
-  cliente_cedula: string;
-  cliente_nombre: string;
-  cliente_telefono: string;
-  equipo_marca: string;
-  equipo_modelo: string;
-  equipo_imei?: string | null;
-  accesorios_recibidos?: string | null;
-  falla_reportada: string;
-  registrado_nombre?: string | null;
-}
-
-/** Recibe un equipo: crea la orden en estado Pendiente en el local de servicio técnico activo. */
-export async function crearOrdenServicio(datos: DatosNuevaOrden): Promise<OrdenServicio> {
-  if ((await obtenerSesionActual())?.rol === 'tecnico') throw new Error('Los equipos los registra la encargada del local.');
-  const local_id = await exigirLocal('recibir un equipo');
-  const contexto = await obtenerContextoLocal();
-  const local = contexto?.locales.find((l) => l.id === local_id);
-  if (local?.tipo !== 'servicio_tecnico') {
-    throw new Error('Las órdenes de servicio solo se registran en el Local Servicio Técnico: elígelo en el selector del encabezado.');
-  }
-
-  const texto = (v: string | null | undefined) => (v ?? '').trim().replace(/\s+/g, ' ');
-  const registro: NuevaOrdenServicio = {
-    local_id,
-    cliente_cedula: texto(datos.cliente_cedula),
-    cliente_nombre: texto(datos.cliente_nombre),
-    cliente_telefono: texto(datos.cliente_telefono),
-    equipo_marca: texto(datos.equipo_marca),
-    equipo_modelo: texto(datos.equipo_modelo),
-    equipo_imei: texto(datos.equipo_imei) || null,
-    accesorios_recibidos: texto(datos.accesorios_recibidos) || null,
-    falla_reportada: texto(datos.falla_reportada),
-    registrado_nombre: datos.registrado_nombre ?? null,
-  };
-  if (!registro.cliente_cedula || !registro.cliente_nombre || !registro.cliente_telefono) throw new Error('Faltan datos del cliente (cédula, nombre y teléfono).');
-  if (!registro.equipo_marca || !registro.equipo_modelo) throw new Error('Indica la marca y el modelo del equipo.');
-  if (registro.falla_reportada.length < 3) throw new Error('Describe la falla que reporta el cliente.');
-
-  if (modoServidor) return ordenesDb.insertarOrden(registro);
-
-  const db = leerDB();
-  const ordenes = db.ordenes ?? (db.ordenes = []);
-  const ahora = new Date().toISOString();
-  const orden: OrdenServicio = {
-    ...registro,
-    id: generarId(),
-    folio: ordenes.reduce((m, o) => Math.max(m, o.folio), 0) + 1,
-    diagnostico: null,
-    estado: 'pendiente',
-    tecnico_id: null,
-    tecnico_nombre: null,
-    repuestos: [],
-    mano_de_obra_usd: 0,
-    total_usd: 0,
-    recibida_en: ahora,
-    actualizada_en: ahora,
-    listo_en: null,
-    entregada_en: null,
-  };
-  ordenes.unshift(orden);
-  guardarDB(db);
-  return orden;
-}
-
-/** Cambia el estado, el diagnóstico, la mano de obra o el técnico de una orden. Una orden Entregada ya no se modifica. */
-export async function actualizarOrdenServicio(
-  id: string,
-  cambios: { estado?: EstadoOrdenServicio; diagnostico?: string | null; mano_de_obra_usd?: number; tecnico_id?: string | null; tecnico_nombre?: string | null }
-): Promise<OrdenServicio> {
-  const orden = await obtenerOrdenServicio(id);
-  if (orden.estado === 'entregado') throw new Error('Esa orden ya fue entregada y no se puede modificar.');
-  const sesion = await obtenerSesionActual();
-  if (sesion?.rol === 'tecnico') {
-    if (cambios.mano_de_obra_usd !== undefined || cambios.tecnico_id !== undefined || cambios.tecnico_nombre !== undefined) {
-      throw new Error('El técnico solo puede anotar el diagnóstico y marcar el trabajo como listo.');
-    }
-    if (cambios.estado !== undefined && cambios.estado !== 'en_reparacion' && cambios.estado !== 'listo') {
-      throw new Error('El técnico solo puede marcar el trabajo «en reparación» o «listo»; la entrega la hace la encargada al cobrar.');
-    }
-  }
-  if (cambios.estado === 'entregado') throw new Error('Para entregar el equipo hay que cobrar la reparación.');
-  if (cambios.mano_de_obra_usd !== undefined && !(cambios.mano_de_obra_usd >= 0)) throw new Error('La mano de obra debe ser 0 o más.');
-  const parche = { ...cambios };
-  if (cambios.tecnico_id !== undefined) {
-    if (cambios.tecnico_id === null) parche.tecnico_nombre = null;
-    else if (modoServidor) parche.tecnico_nombre = undefined; // el servidor pone el nombre desde el perfil
-    else {
-      const tecnico = (await listarTecnicosDeLocal(orden.local_id)).find((x) => x.id === cambios.tecnico_id);
-      if (!tecnico) throw new Error('Elige un técnico activo de este local.');
-      parche.tecnico_nombre = tecnico.nombre;
-    }
-  }
-  return guardarCambiosOrden(orden, parche);
-}
-
-/** Catálogo acotado a una orden de reparación y a sus orígenes autorizados. */
-export async function listarRepuestosOrden(id: string): Promise<RepuestoDisponible[]> {
-  if (modoServidor) return ordenesDb.listarRepuestos(id);
-  const orden = await obtenerOrdenServicio(id);
-  const sesion = await obtenerSesionActual();
-  if (!sesion || !(esGerencia(sesion.rol) || sesion.rol === 'vendedor') || !puedeEnLocal(sesion, orden.local_id)) throw new Error('No tienes acceso a los repuestos de esa orden.');
-  if (orden.estado === 'entregado') throw new Error('Esa orden ya fue entregada.');
-  const db = leerDB();
-  const productos = new Map(db.productos.map((p) => [p.id, p]));
-  const nombres = new Map((db.locales ?? []).map((l) => [l.id, l.nombre]));
-  return db.inventario.flatMap((i) => {
-    const p = productos.get(i.producto_id);
-    const nombre = nombres.get(i.local_id);
-    if (!p || !nombre || i.stock_actual <= 0 || !puedeOperarLocalRestringido(i.local_id, sesion.rol, sesion.id) ||
-        !permiteOrigenRepuesto(orden.local_id, i.local_id, p.categoria)) return [];
-    return [{ id: p.id, nombre: p.nombre, codigo_barras: p.codigo_barras, referencia: p.referencia, categoria: p.categoria,
-      precio_venta: p.precio_venta, stock_actual: i.stock_actual, origen_local_id: i.local_id, origen_local_nombre: nombre }];
-  }).sort((a, b) => Number(b.origen_local_id === orden.local_id) - Number(a.origen_local_id === orden.local_id) || a.nombre.localeCompare(b.nombre));
-}
-
-export async function escanearRepuestoOrden(id: string, codigoPieza: string, codigoProducto: string): Promise<OrdenServicio> {
-  if (modoServidor) return ordenesDb.cambiarRepuesto(id, { accion: 'escanear', codigo: codigoPieza || codigoProducto });
-  const catalogo = await listarRepuestosOrden(id);
-  const unidad = codigoPieza ? await obtenerUnidadPorCodigo(codigoPieza) : null;
-  const p = unidad
-    ? catalogo.find((r) => r.id === unidad.producto_id && r.origen_local_id === unidad.local_id)
-    : catalogo.find((r) => r.codigo_barras === codigoProducto || r.referencia === codigoProducto);
-  if (!p) throw new Error('No hay un repuesto disponible con ese código en los inventarios habilitados.');
-  return agregarRepuestoOrden(id, p, 1, unidad?.codigo);
-}
-
-/** Descuenta un repuesto de su inventario de origen y lo anota en la orden. */
-export async function agregarRepuestoOrden(
-  id: string,
-  seleccionado: { id: string; origen_local_id?: string },
-  cantidad: number,
-  codigoUnidad?: string
-): Promise<OrdenServicio> {
-  if (!Number.isInteger(cantidad) || cantidad <= 0) throw new Error('La cantidad del repuesto debe ser un número entero mayor a 0.');
-  const orden = await obtenerOrdenServicio(id);
-  if (orden.estado === 'entregado') throw new Error('Esa orden ya fue entregada y no se puede modificar.');
-  const origen = seleccionado.origen_local_id ?? orden.local_id;
-  if (modoServidor) return ordenesDb.cambiarRepuesto(id, { accion: 'agregar', productoId: seleccionado.id, origen, cantidad });
-  const producto = (await listarRepuestosOrden(id)).find((p) => p.id === seleccionado.id && p.origen_local_id === origen);
-  if (!producto) throw new Error('El repuesto no está disponible en los inventarios habilitados para esta orden.');
-
-  // Primero el stock (falla si no alcanza); después se anota en la orden
-  const movimiento = await registrarMovimiento({
-    producto_id: producto.id,
-    tipo: 'SALIDA',
-    cantidad,
-    motivo: `Repuesto, orden de servicio #${orden.folio}`,
-    local_id: origen,
-    unidad_codigos: codigoUnidad ? [codigoUnidad] : undefined,
-  });
-  const salieron = movimiento.unidad_codigos ?? [];
-
-  const repuestos = orden.repuestos.map((r) => ({ ...r }));
-  const existente = repuestos.find((r) => r.producto_id === producto.id && (r.origen_local_id ?? orden.local_id) === origen);
-  if (existente) {
-    existente.cantidad += cantidad;
-    if (salieron.length) existente.unidades = [...(existente.unidades ?? []), ...salieron];
-  } else {
-    repuestos.push({
-      producto_id: producto.id,
-      nombre: producto.nombre,
-      codigo_barras: producto.codigo_barras,
-      cantidad,
-      precio_unitario: producto.precio_venta,
-      origen_local_id: origen,
-      origen_local_nombre: producto.origen_local_nombre,
-      ...(salieron.length ? { unidades: salieron } : {}),
-    });
-  }
-
-  try {
-    return await guardarCambiosOrden(orden, { repuestos });
-  } catch (err) {
-    throw new Error(`El repuesto salió del inventario, pero no se pudo anotar en la orden: ${err instanceof Error ? err.message : err}`);
-  }
-}
-
-/** Quita un repuesto de la orden y lo regresa al stock del local (es una ENTRADA: administrador o encargado). */
-export async function quitarRepuestoOrden(id: string, productoId: string, origen?: string): Promise<OrdenServicio> {
-  if (modoServidor) return ordenesDb.cambiarRepuesto(id, { accion: 'quitar', productoId, origen });
-  const orden = await obtenerOrdenServicio(id);
-  const sesion = await obtenerSesionActual();
-  if (!sesion || !esGerencia(sesion.rol) || !puedeEnLocal(sesion, orden.local_id)) throw new Error('No puedes quitar repuestos de esa orden.');
-  if (orden.estado === 'entregado') throw new Error('Esa orden ya fue entregada y no se puede modificar.');
-  const repuesto = orden.repuestos.find((r) => r.producto_id === productoId && (r.origen_local_id ?? orden.local_id) === (origen ?? orden.local_id));
-  if (!repuesto) throw new Error('Ese repuesto no está en la orden.');
-  if (!puedeOperarLocalRestringido(repuesto.origen_local_id ?? orden.local_id, sesion.rol, sesion.id)) {
-    throw new Error('No tienes acceso a ese local.');
-  }
-
-  await registrarMovimiento({
-    producto_id: productoId,
-    tipo: 'ENTRADA',
-    cantidad: repuesto.cantidad,
-    motivo: `Repuesto devuelto al inventario, orden de servicio #${orden.folio}`,
-    local_id: repuesto.origen_local_id ?? orden.local_id,
-    unidad_codigos: repuesto.unidades?.slice(0, repuesto.cantidad),
-  });
-  return guardarCambiosOrden(orden, { repuestos: orden.repuestos.filter((r) => r !== repuesto) });
-}
-
-/**
- * Resetear el servicio técnico de UN local (solo el administrador): borra todas sus órdenes y devuelve al inventario los repuestos que
- * usaron (las piezas con código vuelven con los mismos códigos; los productos por cantidad, por la cantidad usada). Los demás locales no se
- * tocan. Por defecto usa el local activo (en «Todos los locales» no se puede). Con `simular` solo cuenta. Necesita conexión (modo servidor).
- */
-export async function eliminarOrdenesServicio(ids: string[]) {
-  if ((await obtenerSesionActual())?.rol !== 'administrador') throw new Error('Solo el administrador puede eliminar órdenes.');
-  const localId = await exigirLocal('eliminar órdenes');
-  const seleccion = new Set(ids);
-  if (!seleccion.size || seleccion.size > 50) throw new Error('Selecciona entre 1 y 50 órdenes.');
-  if (modoServidor) return ordenesDb.eliminarOrdenes(localId, [...seleccion]);
-
-  const db = leerDB();
-  const ordenes = (db.ordenes ?? []).filter((o) => seleccion.has(o.id) && o.local_id === localId);
-  if (ordenes.length !== seleccion.size || ordenes.some((o) => o.estado === 'entregado' || o.cobrado_en || o.tecnico_pagado_en || o.repuestos.length)) {
-    throw new Error('La selección cambió o contiene órdenes con repuestos o cobros. Revisa las órdenes y vuelve a seleccionarlas.');
-  }
-  db.ordenes = (db.ordenes ?? []).filter((o) => !seleccion.has(o.id));
-  guardarDBEstricto(db);
-  return { eliminadas: ordenes.length };
-}
-
-export async function resetearServicioTecnico(opciones: { localId?: string; simular?: boolean } = {}): Promise<ResultadoReseteoServicio> {
-  if ((await obtenerSesionActual())?.rol !== 'administrador') throw new Error('Solo el administrador puede resetear el servicio técnico.');
-  const localId = opciones.localId ?? (await exigirLocal('resetear el servicio técnico de un local'));
-  if (modoServidor) {
-    if (!obtenerEstadoConexion().online) throw new Error('Resetear el servicio técnico necesita conexión a internet.');
-    return ordenesDb.resetearServicioTecnico({ localId, simular: opciones.simular });
-  }
-
-  // Modo demo (LocalStorage): mismas reglas que el servidor
-  const db = leerDB();
-  const local = (db.locales ?? []).find((l) => l.id === localId);
-  if (local && local.tipo !== 'servicio_tecnico') throw new Error('Ese local no tiene servicio técnico.');
-  const ordenes = (db.ordenes ?? []).filter((o) => o.local_id === localId);
-  const codigos = new Set<string>();
-  for (const o of ordenes) for (const r of o.repuestos) for (const c of r.unidades ?? []) codigos.add(c);
-  const vendidas = (db.unidades ?? []).filter((u) => u.estado === 'VENDIDA' && codigos.has(u.codigo));
-  const comoVentas = ordenes.flatMap((o) => o.repuestos.map((r) => ({ local_id: r.origen_local_id ?? o.local_id, items: [r] }))) as unknown as Venta[];
-  const { grupos: porCantidad } = cantidadesPorCantidadDemo(db, comoVentas, []);
-  const resultado: ResultadoReseteoServicio = {
-    ordenes: ordenes.length,
-    cobradas: ordenes.filter((o) => o.cobrado_en).length,
-    piezas: vendidas.length + porCantidad.reduce((s, g) => s + g.cantidad, 0),
-    simulado: !!opciones.simular,
-  };
-  if (opciones.simular) return resultado;
-
-  const motivo = 'Reseteo de servicio técnico (restaura el stock)';
-  const grupos = new Map<string, { producto_id: string; local_id: string; codigos: string[] }>();
-  for (const u of vendidas) {
-    const clave = `${u.producto_id}|${u.local_id}`;
-    const grupo = grupos.get(clave) ?? { producto_id: u.producto_id, local_id: u.local_id, codigos: [] };
-    grupo.codigos.push(u.codigo);
-    grupos.set(clave, grupo);
-  }
-  for (const g of grupos.values()) await registrarMovimiento({ producto_id: g.producto_id, tipo: 'ENTRADA', cantidad: g.codigos.length, motivo, local_id: g.local_id, unidad_codigos: g.codigos });
-  for (const g of porCantidad) await registrarMovimiento({ producto_id: g.producto_id, tipo: 'ENTRADA', cantidad: g.cantidad, motivo, local_id: g.local_id });
-  const despues = leerDB(); // registrarMovimiento guardó sus cambios: se relee antes de vaciar las órdenes
-  despues.ordenes = (despues.ordenes ?? []).filter((o) => o.local_id !== localId);
-  guardarDB(despues);
-  return resultado;
-}
-
-/** Técnicos activos a quienes se les puede dar un trabajo en un local (por defecto el local activo). */
-export async function listarTecnicosDeLocal(localId?: string | null): Promise<TecnicoDeLocal[]> {
-  const local = localId ?? (await alcanceActual()).localId;
-  if (modoServidor) return ordenesDb.listarTecnicos(local);
-  return (await listarUsuarios())
-    .filter((u) => u.rol === 'tecnico' && (u.status ?? 'active') === 'active' && (!local || u.local_id === local))
-    .map((u) => ({ id: u.id, nombre: u.nombre, local_id: u.local_id }))
-    .sort((a, b) => a.nombre.localeCompare(b.nombre));
-}
-
-/**
- * Cobra la reparación (la encargada recibe el dinero): fija el total pagado por el cliente, calcula el reparto entre la tienda y el
- * técnico (ganancia = total − repuestos; la tienda toma el porcentaje de la ganancia) y entrega la orden. Mismas reglas que el servidor.
- */
-export async function cobrarOrdenServicio(id: string, cobro: CobroOrdenServicio): Promise<OrdenServicio> {
-  const sesion = await obtenerSesionActual();
-  if (!sesion || !(esGerencia(sesion.rol) || sesion.rol === 'vendedor')) {
-    throw new Error('Tu rol no tiene permiso para cobrar reparaciones.');
-  }
-  if (modoServidor) return ordenesDb.cobrarOrden(id, cobro);
-
-  const orden = await obtenerOrdenServicio(id);
-  if (orden.estado === 'entregado') throw new Error('Esa orden ya fue entregada y cobrada.');
-  if (!orden.tecnico_id) throw new Error('Elige qué técnico hizo el trabajo antes de cobrarlo.');
-  if (orden.estado === 'pendiente') throw new Error('Todavía no se empezó la reparación: pasa la orden a «en reparación» antes de cobrar.');
-  const total = Math.round(cobro.total_usd * 100) / 100;
-  const repuestosUsd = repuestosDeOrdenUsd(orden.repuestos);
-  const problema = errorDeCobro({ totalCobrado: cobro.total_usd, repuestosUsd, porcentaje: cobro.porcentaje_local });
-  if (problema) throw new Error(problema);
-  const pagosValidos = validarPagosCobro({ pagos: cobro.pagos, vuelto: cobro.vuelto, tasa: cobro.tasa_cambio, total });
-  if ('error' in pagosValidos) throw new Error(pagosValidos.error);
-  const reparto = repartoDeCobro({ totalCobrado: total, repuestosUsd, porcentaje: cobro.porcentaje_local });
-
-  const ahora = new Date().toISOString();
-  const db = leerDB();
-  const guardada = (db.ordenes ?? []).find((o) => o.id === id);
-  if (!guardada) throw new Error('Orden de servicio no encontrada.');
-  Object.assign(guardada, {
-    estado: 'entregado' as const,
-    total_usd: total,
-    mano_de_obra_usd: reparto.ganancia,
-    porcentaje_local: cobro.porcentaje_local,
-    comision_local_usd: reparto.comision_local_usd,
-    pago_tecnico_usd: reparto.pago_tecnico_usd,
-    pagos: cobro.pagos,
-    vuelto: cobro.vuelto ?? null,
-    tasa_cambio: cobro.tasa_cambio ?? null,
-    total_bs: pagosValidos.totalBs,
-    cobrado_en: ahora,
-    cobrado_por: sesion.id,
-    cobrado_nombre: sesion.nombre,
-    tecnico_pagado_en: null,
-    entregada_en: ahora,
-    listo_en: guardada.listo_en ?? ahora,
-    actualizada_en: ahora,
-  });
-  guardarDB(db);
-  return guardada;
-}
-
-/** Marca como pagada la parte del técnico de las órdenes cobradas indicadas (administrador, gerente, supervisor y encargado). */
-export async function pagarTecnicosOrdenes(ids: string[]): Promise<ResultadoPagoTecnico> {
-  const sesion = await obtenerSesionActual();
-  if (!sesion || !esGerencia(sesion.rol)) throw new Error('Tu rol no tiene permiso para pagarle a los técnicos.');
-  const unicos = [...new Set(ids)];
-  if (unicos.length === 0 || unicos.length > 200) throw new Error('Indica entre 1 y 200 órdenes.');
-  if (modoServidor) return ordenesDb.pagarTecnicos(unicos);
-
-  const alcance = veTodosLosLocales(sesion.rol, sesion.local_id) ? null : sesion.local_id;
-  const db = leerDB();
-  const pendientes = (db.ordenes ?? []).filter(
-    (o) => unicos.includes(o.id) && (!alcance || o.local_id === alcance) && o.cobrado_en && o.pago_tecnico_usd != null && !o.tecnico_pagado_en
-  );
-  if (pendientes.length === 0) throw new Error('No hay pagos por pagar en esas órdenes (ya se pagaron o todavía no se cobraron).');
-  const ahora = new Date().toISOString();
-  for (const o of pendientes) Object.assign(o, { tecnico_pagado_en: ahora, tecnico_pagado_por: sesion.id, tecnico_pagado_nombre: sesion.nombre });
-  guardarDB(db);
-  return { pagadas: pendientes.length, total_usd: Math.round(pendientes.reduce((s, o) => s + (o.pago_tecnico_usd ?? 0), 0) * 100) / 100 };
-}
+export const {
+  listarOrdenesServicio,
+  crearOrdenServicio,
+  actualizarOrdenServicio,
+  listarRepuestosOrden,
+  escanearRepuestoOrden,
+  agregarRepuestoOrden,
+  quitarRepuestoOrden,
+  eliminarOrdenesServicio,
+  resetearServicioTecnico,
+  listarTecnicosDeLocal,
+  cobrarOrdenServicio,
+  pagarTecnicosOrdenes,
+} = crearServicioTecnico({
+  leerDB, guardarDB, guardarDBEstricto, generarId,
+  alcanceActual, exigirLocal, obtenerContextoLocal, puedeEnLocal,
+  obtenerUnidadPorCodigo, registrarMovimiento, cantidadesPorCantidadDemo,
+});
 
 // ----------------------------------------------------------------------------
 // Importación masiva (plan preparado por src/lib/importador.ts)
@@ -4813,542 +4043,25 @@ export async function importarProductos(filas: FilaImportacion[]): Promise<Resul
   return resultado;
 }
 
-// ----------------------------------------------------------------------------
-// Nómina y gestión de personal (administrador, gerente y contador; migración 0027)
-// ----------------------------------------------------------------------------
-// Empleados por local y un pago por empleado y quincena: pago_base (= salario / 2) + bonos - deducciones.
-// La base de datos (RLS) es quien niega el acceso a encargado, vendedor y técnico; aquí además se corta en LocalStorage.
-// Requiere conexión en modo servidor (no se encola sin conexión: son pagos reales).
-
-async function exigirAccesoNomina(): Promise<void> {
-  const rol = (await obtenerSesionActual())?.rol;
-  if (rol !== 'administrador' && rol !== 'gerente' && rol !== 'contador') {
-    throw new Error('Tu rol no tiene acceso a la nómina.');
-  }
-}
-
-const textoLimpio = (v: string | null | undefined) => (v ?? '').trim().replace(/\s+/g, ' ');
-
-
-export async function cargarNominaSemanal(inicio: string): Promise<NominaSemanal> {
-  await exigirAccesoNomina();
-  if (modoServidor) return nominaDb.cargarSemanal(inicio);
-  const fechaPago = horaCaracas();
-  const fechaValor = fechaEuroSemana(inicio);
-  return {
-    fechaPago,
-    fechaValor,
-    tasa: { fecha_valor: fechaValor, tasa: 1000, fuente: 'Demo' },
-    tasaUsd: 900,
-    pagos: (leerDB().pagosSemanales ?? []).filter((p) => p.semana_inicio === inicio),
-  };
-}
-
-export async function confirmarTasaNomina(fechaValor: string, tasa: number, inicio: string) {
-  await exigirAccesoNomina();
-  if (!modoServidor) throw new Error('El modo demo usa una tasa de ejemplo.');
-  return nominaDb.confirmarTasaEuro(fechaValor, tasa, inicio);
-}
-
-export async function guardarPagoSemanal(datos: DatosPagoSemanal, empleado: Empleado, comprobante?: Blob) {
-  await exigirAccesoNomina();
-  const confirmar = datos.confirmar;
-  if (modoServidor) {
-    const comprobantePath = confirmar && comprobante
-      ? await nominaDb.subirComprobante(empleado.local_id, empleado.id, datos.inicio, comprobante)
-      : undefined;
-    try {
-      return await nominaDb.guardarSemanal({ ...datos, confirmar: confirmar ? { ...confirmar, comprobantePath } : undefined });
-    } catch (err) {
-      // Una respuesta perdida puede ocultar un pago confirmado que ya usa el archivo.
-      if (err instanceof ErrorDeApi && err.status >= 400 && err.status < 500) {
-        void nominaDb.eliminarComprobante(comprobantePath).catch(() => {});
-      }
-      throw err;
-    }
-  }
-
-  const path = confirmar && comprobante ? await blobADataUrl(comprobante) : null;
-  const db = leerDB();
-  const actual = (db.empleados ?? []).find((e) => e.id === datos.empleadoId);
-  const hoy = horaCaracas();
-  const fin = semanaNomina(datos.inicio).fin;
-  if (!actual || actual.tipo !== 'FIJO' || actual.estado !== 'ACTIVO' || datos.inicio > hoy) {
-    throw new Error('El empleado no está disponible para esta semana.');
-  }
-  const pagos = db.pagosSemanales ?? (db.pagosSemanales = []);
-  const indice = pagos.findIndex((p) => p.empleado_id === actual.id && p.semana_inicio === datos.inicio);
-  if (pagos[indice]?.pagado_en) throw new Error('El pago de esta semana ya está registrado.');
-  for (let i = 0; i < 7; i += 1) {
-    const dia = moverFechaNomina(datos.inicio, i);
-    if ((datos.dias & (1 << i)) && (dia < actual.fecha_ingreso || dia > hoy)) throw new Error('Solo puedes marcar días trabajados desde el ingreso y hasta hoy.');
-  }
-  if (confirmar && (!datos.dias || hoy < fin || confirmar.fechaPago !== hoy || confirmar.tasa !== 1000 || confirmar.tarifa !== actual.tarifa_diaria_eur)) {
-    throw new Error('Revisa la tarifa, los días y la tasa antes de confirmar el pago.');
-  }
-  const editarDescuento = !confirmar && (datos.descuento !== undefined || datos.descuentos !== undefined);
-  const descuento = editarDescuento ? datos.descuento : descuentoGuardado(pagos[indice]);
-  const descuentosJson = editarDescuento ? (datos.descuentos ? JSON.stringify(datos.descuentos) : null) : pagos[indice]?.descuentos_json ?? null;
-  const descuentos = descuentosGuardados(pagos[indice]);
-  const total = confirmar ? pagoConDescuentos(confirmar.tarifa, datos.dias, confirmar.tasa, actual.referencia_semanal_eur, descuentos, 900) : null;
-  if ((total?.euros ?? 0) < 0 || (total?.bolivares ?? 0) < 0) throw new Error('El descuento supera el pago de esta semana.');
-  if ((confirmar?.totalEuros !== undefined && confirmar.totalEuros !== total?.euros)
-    || (confirmar?.totalBs !== undefined && confirmar.totalBs !== total?.bolivares)
-    || (confirmar && (descuentos.bs || descuentos.divisa) && confirmar.totalBs === undefined)) {
-    throw new Error('El importe cambió. Actualiza la nómina y vuelve a verificarlo.');
-  }
-  const pago: PagoSemanal = {
-    empleado_id: actual.id, semana_inicio: datos.inicio, local_id: actual.local_id, dias: datos.dias,
-    tarifa_diaria_eur: confirmar?.tarifa ?? null, total_eur: total?.euros ?? null, total_bs: total?.bolivares ?? null,
-    tasa_eur: confirmar?.tasa ?? null, fecha_valor: confirmar ? fechaEuroSemana(datos.inicio) : null, fecha_pago: confirmar ? hoy : null,
-    pagado_en: confirmar ? new Date().toISOString() : null, referencia: confirmar?.referencia?.trim() || null, comprobante_path: path,
-    descuento_moneda: descuento?.moneda ?? null, descuento_monto: descuento?.monto ?? null,
-    descuentos_json: descuentosJson, tasa_usd_descuento: confirmar && descuentos.divisa?.moneda === 'USD' ? 900 : null,
-  };
-  if (indice < 0) pagos.push(pago);
-  else pagos[indice] = pago;
-  guardarDBEstricto(db);
-  return pago;
-}
-
-export async function listarEmpleados(): Promise<Empleado[]> {
-  await exigirAccesoNomina();
-  if (modoServidor) return nominaDb.listarEmpleados();
-  return [...(leerDB().empleados ?? [])].sort((a, b) => a.apellido.localeCompare(b.apellido, 'es') || a.nombre.localeCompare(b.nombre, 'es'));
-}
-
-function validarEmpleado(d: Partial<NuevoEmpleado>, completo: boolean) {
-  if (completo || d.nombre !== undefined) if (!textoLimpio(d.nombre)) throw new Error('El nombre es obligatorio.');
-  if (completo || d.apellido !== undefined) if (!textoLimpio(d.apellido)) throw new Error('El apellido es obligatorio.');
-  if (completo || d.cedula !== undefined) if (textoLimpio(d.cedula).length < 5) throw new Error('La cédula debe tener al menos 5 caracteres.');
-  if (completo || d.cargo !== undefined) if (!textoLimpio(d.cargo)) throw new Error('El cargo es obligatorio.');
-  if (completo || d.salario_base !== undefined) if (!(Number(d.salario_base) >= 0)) throw new Error('El salario debe ser un monto mayor o igual a 0.');
-  if (completo && !d.local_id) throw new Error('Elige el local del empleado.');
-}
-
-function limpiarEmpleado<T extends Partial<NuevoEmpleado>>(d: T): T {
-  const copia: Partial<NuevoEmpleado> & { frecuencia_pago?: Empleado['frecuencia_pago'] } = { ...d };
-  if (copia.nombre !== undefined) copia.nombre = textoLimpio(copia.nombre);
-  if (copia.apellido !== undefined) copia.apellido = textoLimpio(copia.apellido);
-  if (copia.cedula !== undefined) copia.cedula = textoLimpio(copia.cedula).toUpperCase();
-  if (copia.cargo !== undefined) copia.cargo = textoLimpio(copia.cargo);
-  if (copia.salario_base !== undefined) copia.salario_base = Math.round(Number(copia.salario_base) * 100) / 100;
-  // Un trabajador independiente no tiene salario ni quincena: se le paga por día
-  if (copia.tipo === 'INDEPENDIENTE') {
-    copia.salario_base = 0;
-    copia.frecuencia_pago = 'DIARIO';
-  } else if (copia.tipo === 'FIJO') {
-    copia.frecuencia_pago = 'QUINCENAL';
-  }
-  return copia as T;
-}
-
-export async function crearEmpleado(datos: NuevoEmpleado): Promise<Empleado> {
-  await exigirAccesoNomina();
-  validarEmpleado(datos, true);
-  const limpio = limpiarEmpleado(datos);
-
-  if (modoServidor) return nominaDb.crearEmpleado(limpio);
-
-  const db = leerDB();
-  const empleados = db.empleados ?? (db.empleados = []);
-  if (empleados.some((e) => e.cedula.toLowerCase() === limpio.cedula.toLowerCase())) {
-    throw new Error(`Ya existe un empleado con la cédula ${limpio.cedula}.`);
-  }
-  const empleado: Empleado = {
-    id: generarId(),
-    tipo: 'FIJO',
-    frecuencia_pago: 'QUINCENAL',
-    estado: 'ACTIVO',
-    fecha_ingreso: fechaLocalISO(new Date()),
-    created_at: new Date().toISOString(),
-    ...limpio,
-  };
-  empleados.push(empleado);
-  guardarDB(db);
-  return empleado;
-}
-
-/**
- * El promotor del directorio como trabajador de nómina (tipo INDEPENDIENTE): la crea en el local dado si aún no existe. Es lo que permite
- * armarle la lista y pagarle el día; los datos se escriben una sola vez, en el directorio de promotores.
- */
-export async function asegurarEmpleadoPromotor(promotorId: string, localId: string): Promise<Empleado> {
-  await exigirAccesoNomina();
-  if (modoServidor) return nominaDb.asegurarEmpleadoPromotor(promotorId, localId);
-  const db = leerDB();
-  const promotor = (db.promotores ?? []).find((p) => p.id === promotorId);
-  if (!promotor) throw new Error('El promotor no existe.');
-  const empleados = db.empleados ?? (db.empleados = []);
-  const existente = empleados.find((e) => e.promotor_id === promotorId);
-  if (existente) return existente;
-  const choque = empleados.find((e) => e.cedula.toLowerCase() === promotor.cedula.toLowerCase());
-  if (choque) throw new Error(`La cédula ${promotor.cedula} ya está registrada como empleado de nómina (${`${choque.nombre} ${choque.apellido}`.trim()}).`);
-  const empleado: Empleado = {
-    id: generarId(),
-    local_id: localId,
-    nombre: textoLimpio(promotor.nombre) || 'Promotor',
-    apellido: textoLimpio(promotor.apellido) || promotor.cedula,
-    cedula: promotor.cedula,
-    cargo: 'Promotor',
-    salario_base: 0,
-    tipo: 'INDEPENDIENTE',
-    frecuencia_pago: 'DIARIO',
-    estado: 'ACTIVO',
-    fecha_ingreso: fechaLocalISO(new Date()),
-    promotor_id: promotorId,
-    created_at: new Date().toISOString(),
-  };
-  empleados.push(empleado);
-  guardarDB(db);
-  return empleado;
-}
-
-export async function actualizarEmpleado(id: string, cambiosCrudos: Partial<NuevoEmpleado>): Promise<Empleado> {
-  await exigirAccesoNomina();
-  // El tipo (fijo / independiente) se elige al registrar al trabajador y no se cambia después
-  const { tipo: _tipo, ...cambios } = cambiosCrudos;
-  validarEmpleado(cambios, false);
-  const limpio = limpiarEmpleado(cambios);
-
-  if (modoServidor) return nominaDb.actualizarEmpleado(id, limpio);
-
-  const db = leerDB();
-  const empleado = (db.empleados ?? []).find((e) => e.id === id);
-  if (!empleado) throw new Error('Empleado no encontrado.');
-  if (limpio.cedula && (db.empleados ?? []).some((e) => e.id !== id && e.cedula.toLowerCase() === limpio.cedula!.toLowerCase())) {
-    throw new Error(`Ya existe otro empleado con la cédula ${limpio.cedula}.`);
-  }
-  Object.assign(empleado, limpio);
-  guardarDB(db);
-  return empleado;
-}
-
-/** Pagos de una quincena (período "aaaa-mm-dd" a "aaaa-mm-dd") de todos los locales. */
-export async function listarNominas(periodoInicio: string, periodoFin: string): Promise<Nomina[]> {
-  await exigirAccesoNomina();
-  if (modoServidor) return nominaDb.listarNominas(periodoInicio, periodoFin);
-  return (leerDB().nominas ?? []).filter((n) => n.periodo_inicio >= periodoInicio && n.periodo_fin <= periodoFin);
-}
-
-export interface DatosPagoQuincenal {
-  empleado: Empleado;
-  periodo: { inicio: string; fin: string };
-  bonos: number;
-  deducciones: number;
-  notas?: string | null;
-  /** true = registra el pago como PAGADO; false = lo deja PENDIENTE */
-  pagar: boolean;
-  /** Captura del pago (opcional), ya reducida; reemplaza a la que hubiera */
-  comprobante?: Blob | null;
-  /** Quita la captura que tenía el pago pendiente */
-  quitarComprobante?: boolean;
-  /** Pago pendiente ya generado para ese empleado y período (se actualiza en vez de crear otro) */
-  existente?: Nomina | null;
-}
-
-/** Crea o ajusta el pago de un empleado en una quincena. Un pago PAGADO ya no se modifica. */
-export async function guardarPagoQuincenal(datos: DatosPagoQuincenal): Promise<Nomina> {
-  await exigirAccesoNomina();
-  const { empleado, periodo, existente } = datos;
-  if (empleado.tipo === 'INDEPENDIENTE') throw new Error('Un trabajador independiente se paga por día: usa su lista del día.');
-  if (existente?.estado_pago === 'PAGADO') throw new Error('Ese pago ya está registrado como PAGADO y no se puede modificar.');
-
-  const bonos = Math.round(Number(datos.bonos || 0) * 100) / 100;
-  const deducciones = Math.round(Number(datos.deducciones || 0) * 100) / 100;
-  const pago_base = pagoBaseQuincenal(empleado.salario_base);
-  const errorAjustes = validarAjustes(pago_base, bonos, deducciones);
-  if (errorAjustes) throw new Error(errorAjustes);
-
-  const campos: nominaDb.DatosNomina = {
-    empleado_id: empleado.id,
-    local_id: empleado.local_id,
-    periodo_inicio: periodo.inicio,
-    periodo_fin: periodo.fin,
-    pago_base,
-    bonos,
-    deducciones,
-    total_pagado: totalPago(pago_base, bonos, deducciones),
-    estado_pago: datos.pagar ? ('PAGADO' as const) : ('PENDIENTE' as const),
-    notas: textoLimpio(datos.notas) || null,
-  };
-
-  if (modoServidor) {
-    // La captura va primero al almacenamiento privado; si luego falla el guardado del pago, se borra para no dejar huérfanos
-    let rutaNueva: string | null = null;
-    if (datos.comprobante) rutaNueva = await nominaDb.subirComprobante(empleado.local_id, empleado.id, periodo.inicio, datos.comprobante);
-    try {
-      const guardada = await nominaDb.guardarPagoQuincenal({
-        empleadoId: empleado.id,
-        periodo,
-        bonos,
-        deducciones,
-        notas: campos.notas ?? null,
-        comprobantePath: rutaNueva,
-        quitarComprobante: !!datos.quitarComprobante,
-        pagar: datos.pagar,
-      });
-      // Se reemplazó o quitó la captura anterior: se limpia (best-effort)
-      if (existente?.comprobante_path && existente.comprobante_path !== guardada.comprobante_path) {
-        nominaDb.eliminarComprobante(existente.comprobante_path).catch(() => {});
-      }
-      return guardada;
-    } catch (err) {
-      nominaDb.eliminarComprobante(rutaNueva).catch(() => {});
-      throw err;
-    }
-  }
-
-  const db = leerDB();
-  const nominas = db.nominas ?? (db.nominas = []);
-  const actual = existente ? nominas.find((n) => n.id === existente.id) : nominas.find((n) => n.empleado_id === empleado.id && n.periodo_inicio === periodo.inicio && n.periodo_fin === periodo.fin);
-  if (actual?.estado_pago === 'PAGADO') throw new Error('Ese pago ya está registrado como PAGADO y no se puede modificar.');
-  const pagado_en = datos.pagar ? new Date().toISOString() : null;
-  // En LocalStorage la captura se guarda como data URL dentro del pago (el cupo del navegador es pequeño: se avisa si no cabe)
-  const comprobante_path = datos.comprobante ? await blobADataUrl(datos.comprobante) : datos.quitarComprobante ? null : (actual?.comprobante_path ?? existente?.comprobante_path ?? null);
-
-  if (actual) {
-    const anterior = { ...actual };
-    Object.assign(actual, campos, { pagado_en, comprobante_path });
-    try {
-      guardarDBEstricto(db);
-    } catch (err) {
-      Object.assign(actual, anterior);
-      throw err;
-    }
-    return actual;
-  }
-  const nueva: Nomina = { id: generarId(), ...campos, comprobante_path, pagado_en, created_at: new Date().toISOString() };
-  nominas.push(nueva);
-  try {
-    guardarDBEstricto(db);
-  } catch (err) {
-    nominas.pop();
-    throw err;
-  }
-  return nueva;
-}
-
-/** Enlace para ver la captura de un pago: temporal si está en el servidor (archivo privado); en LocalStorage, un enlace local. */
-export async function urlComprobanteNomina(ruta: string): Promise<string> {
-  await exigirAccesoNomina();
-  if (ruta.startsWith('data:')) {
-    // Los navegadores no abren data: URLs en pestañas nuevas: se convierte en un enlace de objeto
-    return URL.createObjectURL(await (await fetch(ruta)).blob());
-  }
-  return nominaDb.urlComprobante(ruta);
-}
-
-/** Genera el pago PENDIENTE (sin bonos ni deducciones) de los empleados activos que aún no lo tienen. Devuelve cuántos creó. */
-export async function generarPagosPendientes(empleados: Empleado[], periodo: { inicio: string; fin: string }): Promise<number> {
-  await exigirAccesoNomina();
-  const existentes = await listarNominas(periodo.inicio, periodo.fin);
-  const conPago = new Set(existentes.map((n) => n.empleado_id));
-  const faltantes = empleados.filter((e) => e.estado === 'ACTIVO' && e.tipo !== 'INDEPENDIENTE' && !conPago.has(e.id));
-  if (faltantes.length === 0) return 0;
-
-  const filas = faltantes.map((e) => {
-    const pago_base = pagoBaseQuincenal(e.salario_base);
-    return {
-      empleado_id: e.id,
-      local_id: e.local_id,
-      periodo_inicio: periodo.inicio,
-      periodo_fin: periodo.fin,
-      pago_base,
-      bonos: 0,
-      deducciones: 0,
-      total_pagado: pago_base,
-      estado_pago: 'PENDIENTE' as const,
-      notas: null,
-      comprobante_path: null,
-    };
-  });
-
-  if (modoServidor) return nominaDb.generarPagosPendientes(periodo);
-
-  const db = leerDB();
-  const nominas = db.nominas ?? (db.nominas = []);
-  const ahora = new Date().toISOString();
-  for (const f of filas) nominas.push({ id: generarId(), ...f, comprobante_path: null, pagado_en: null, created_at: ahora });
-  guardarDB(db);
-  return filas.length;
-}
-
-/** Borra un pago PENDIENTE (uno PAGADO no se borra). */
-export async function eliminarPagoPendiente(id: string): Promise<void> {
-  await exigirAccesoNomina();
-  if (modoServidor) return nominaDb.eliminarNomina(id);
-
-  const db = leerDB();
-  const nominas = db.nominas ?? [];
-  const nomina = nominas.find((n) => n.id === id);
-  if (!nomina) return;
-  if (nomina.estado_pago === 'PAGADO') throw new Error('Un pago PAGADO no se puede borrar.');
-  db.nominas = nominas.filter((n) => n.id !== id);
-  db.reventas = (db.reventas ?? []).filter((r) => r.nomina_id !== id);
-  guardarDB(db);
-}
-
-// ----------------------------------------------------------------------------
-// Trabajadores independientes: pago diario según lo que revendieron (migración 0032)
-// ----------------------------------------------------------------------------
-// Cada día es un pago (período = ese día) con su lista de productos revendidos. El pago es la GANANCIA sobre el
-// precio de lista: Σ cantidad × (precio vendido − precio de lista), más bonos y menos deducciones. La lista no
-// toca el inventario. Las mismas reglas las exige la función SQL guardar_pago_independiente.
-
-/** Ganancia de una lista de reventa: Σ cantidad × (vendido − lista). */
-export function gananciaReventa(lineas: Pick<LineaReventa, 'cantidad' | 'precio_lista' | 'precio_vendido'>[]): number {
-  return Math.round(lineas.reduce((s, l) => s + l.cantidad * (l.precio_vendido - l.precio_lista), 0) * 100) / 100;
-}
-
-/** Errores de una lista de reventa (o null si está bien). */
-export function validarLineasReventa(lineas: LineaReventa[]): string | null {
-  for (const l of lineas) {
-    if (!textoLimpio(l.producto_nombre)) return 'Cada línea debe tener el nombre del producto.';
-    if (!Number.isInteger(l.cantidad) || l.cantidad <= 0) return `La cantidad de "${l.producto_nombre}" debe ser un entero mayor a 0.`;
-    if (!(l.precio_lista >= 0) || !Number.isFinite(l.precio_vendido)) return `Los precios de "${l.producto_nombre}" no son válidos.`;
-    if (l.precio_vendido < l.precio_lista) {
-      return `"${l.producto_nombre}" no puede venderse por debajo de su precio (${l.precio_vendido.toFixed(2)} < ${l.precio_lista.toFixed(2)}).`;
-    }
-  }
-  return null;
-}
-
-/** Productos del catálogo para armar la lista (nombre, código o categoría). Sin texto no devuelve nada. */
-export async function buscarProductosReventa(texto: string): Promise<ProductoReventa[]> {
-  await exigirAccesoNomina();
-  const q = texto.trim().toLowerCase();
-  if (!q) return [];
-  if (modoServidor) return nominaDb.buscarProductosReventa(texto.trim());
-
-  return leerDB()
-    .productos.filter((p) => p.nombre.toLowerCase().includes(q) || p.codigo_barras.toLowerCase().includes(q) || p.categoria.toLowerCase().includes(q))
-    .sort((a, b) => Number(b.codigo_barras === texto.trim()) - Number(a.codigo_barras === texto.trim()) || a.nombre.localeCompare(b.nombre, 'es'))
-    .slice(0, 30)
-    .map((p) => ({ id: p.id, codigo_barras: p.codigo_barras, nombre: p.nombre, categoria: p.categoria, precio_venta: p.precio_venta }));
-}
-
-/** Listas de reventa de varios pagos diarios, por id de pago. */
-export async function listarReventas(nominaIds: string[]): Promise<Record<string, LineaReventa[]>> {
-  await exigirAccesoNomina();
-  if (modoServidor) return nominaDb.listarReventas(nominaIds);
-  const porNomina: Record<string, LineaReventa[]> = {};
-  for (const { id: _id, nomina_id, local_id: _local, ...linea } of leerDB().reventas ?? []) {
-    if (nominaIds.includes(nomina_id)) (porNomina[nomina_id] ??= []).push(linea);
-  }
-  return porNomina;
-}
-
-export interface DatosPagoIndependiente {
-  empleado: Empleado;
-  /** Día "aaaa-mm-dd" */
-  dia: string;
-  lineas: LineaReventa[];
-  bonos: number;
-  deducciones: number;
-  notas?: string | null;
-  /** true = registra el pago como PAGADO (la lista ya no se podrá cambiar); false = lo deja PENDIENTE */
-  pagar: boolean;
-  /** Pago pendiente de ese día, si ya existe */
-  existente?: Nomina | null;
-  comprobante?: Blob | null;
-  quitarComprobante?: boolean;
-}
-
-/** Guarda la lista y el pago de un día de un trabajador independiente (crea o actualiza; un PAGADO ya no se modifica). */
-export async function guardarPagoIndependiente(datos: DatosPagoIndependiente): Promise<Nomina> {
-  await exigirAccesoNomina();
-  const { empleado, dia, existente } = datos;
-  if (empleado.tipo !== 'INDEPENDIENTE') throw new Error('Este trabajador es fijo: su pago es quincenal.');
-  if (existente?.estado_pago === 'PAGADO') throw new Error('El pago de ese día ya está registrado como PAGADO y no se puede modificar.');
-
-  const lineas = datos.lineas.map((l) => ({
-    ...l,
-    producto_nombre: textoLimpio(l.producto_nombre),
-    precio_lista: Math.round(l.precio_lista * 100) / 100,
-    precio_vendido: Math.round(l.precio_vendido * 100) / 100,
-  }));
-  const errorLineas = validarLineasReventa(lineas);
-  if (errorLineas) throw new Error(errorLineas);
-  const bonos = Math.round(Number(datos.bonos || 0) * 100) / 100;
-  const deducciones = Math.round(Number(datos.deducciones || 0) * 100) / 100;
-  if (bonos < 0 || deducciones < 0) throw new Error('Los bonos y las deducciones no pueden ser negativos.');
-  const base = gananciaReventa(lineas);
-  if (deducciones > base + bonos) throw new Error('Las deducciones no pueden superar la ganancia más los bonos.');
-  if (datos.pagar && lineas.length === 0) throw new Error('Agrega al menos un producto a la lista antes de registrar el pago.');
-  const notas = textoLimpio(datos.notas) || null;
-
-  if (modoServidor) {
-    // La captura va primero al almacenamiento privado; si luego falla el guardado, se borra para no dejar huérfanos
-    let rutaNueva: string | null = null;
-    if (datos.comprobante) rutaNueva = await nominaDb.subirComprobante(empleado.local_id, empleado.id, dia, datos.comprobante);
-    try {
-      const id = await nominaDb.guardarPagoIndependiente({
-        empleadoId: empleado.id,
-        dia,
-        lineas,
-        bonos,
-        deducciones,
-        notas,
-        comprobante: rutaNueva,
-        quitarComprobante: !!datos.quitarComprobante,
-        pagar: datos.pagar,
-      });
-      const guardada = await nominaDb.obtenerNomina(id);
-      if (existente?.comprobante_path && existente.comprobante_path !== guardada.comprobante_path) {
-        nominaDb.eliminarComprobante(existente.comprobante_path).catch(() => {});
-      }
-      return guardada;
-    } catch (err) {
-      nominaDb.eliminarComprobante(rutaNueva).catch(() => {});
-      throw err;
-    }
-  }
-
-  const db = leerDB();
-  const nominas = db.nominas ?? (db.nominas = []);
-  const reventas = db.reventas ?? (db.reventas = []);
-  const actual = nominas.find((n) => n.empleado_id === empleado.id && n.periodo_inicio === dia && n.periodo_fin === dia);
-  if (actual?.estado_pago === 'PAGADO') throw new Error('El pago de ese día ya está registrado como PAGADO y no se puede modificar.');
-  const comprobante_path = datos.comprobante ? await blobADataUrl(datos.comprobante) : datos.quitarComprobante ? null : (actual?.comprobante_path ?? null);
-  const pagado_en = datos.pagar ? new Date().toISOString() : null;
-  const campos = {
-    empleado_id: empleado.id,
-    local_id: empleado.local_id,
-    periodo_inicio: dia,
-    periodo_fin: dia,
-    pago_base: base,
-    bonos,
-    deducciones,
-    total_pagado: Math.round((base + bonos - deducciones) * 100) / 100,
-    estado_pago: datos.pagar ? ('PAGADO' as const) : ('PENDIENTE' as const),
-    notas,
-    comprobante_path,
-    pagado_en,
-  };
-
-  const copiaNominas = JSON.stringify(nominas);
-  const copiaReventas = JSON.stringify(reventas);
-  let guardada: Nomina;
-  if (actual) {
-    Object.assign(actual, campos);
-    guardada = actual;
-  } else {
-    guardada = { id: generarId(), ...campos, created_at: new Date().toISOString() };
-    nominas.push(guardada);
-  }
-  db.reventas = reventas.filter((r) => r.nomina_id !== guardada.id);
-  for (const l of lineas) db.reventas.push({ id: generarId(), nomina_id: guardada.id, local_id: empleado.local_id, ...l });
-
-  try {
-    guardarDBEstricto(db);
-  } catch (err) {
-    db.nominas = JSON.parse(copiaNominas);
-    db.reventas = JSON.parse(copiaReventas);
-    throw err;
-  }
-  return guardada;
-}
+export const {
+  cargarNominaSemanal,
+  confirmarTasaNomina,
+  guardarPagoSemanal,
+  listarEmpleados,
+  crearEmpleado,
+  asegurarEmpleadoPromotor,
+  actualizarEmpleado,
+  listarNominas,
+  guardarPagoQuincenal,
+  urlComprobanteNomina,
+  generarPagosPendientes,
+  eliminarPagoPendiente,
+  gananciaReventa,
+  validarLineasReventa,
+  buscarProductosReventa,
+  listarReventas,
+  guardarPagoIndependiente,
+} = crearServicioNomina({ leerDB, guardarDB, guardarDBEstricto, generarId });
 
 // ----------------------------------------------------------------------------
 // Cuadre de caja diario (migración 0034)
@@ -5360,8 +4073,11 @@ export async function guardarPagoIndependiente(datos: DatosPagoIndependiente): P
 // ----------------------------------------------------------------------------
 async function accesoCuadre(localId?: string): Promise<SesionUsuario> {
   const sesion = await obtenerSesionActual();
-  if (!sesion || !esGerencia(sesion.rol)) throw new Error('Tu rol no tiene acceso al cuadre de caja.');
-  if (localId && !puedeEnLocal(sesion, localId)) throw new Error('No tienes acceso al cuadre de ese local.');
+  if (!sesion) throw new Error('Inicia sesión para hacer el cuadre de caja.');
+  if (localId && sesion.rol !== 'contador' && !puedeEnLocal(sesion, localId)) throw new Error('No tienes acceso al cuadre de ese local.');
+  if (!modoServidor && localId && sesion.rol !== 'administrador' && !(await listarLocales()).some(l => l.id === localId && localVigente(l))) {
+    throw new Error('Este local no está disponible para el cuadre.');
+  }
   return sesion;
 }
 
@@ -5392,7 +4108,8 @@ export async function calcularEsperadoCuadre(localId: string, fecha: string): Pr
 }
 
 export async function listarVentasDelCuadre(localId: string, fecha: string): Promise<VentaDelCuadre[]> {
-  await accesoCuadre(localId);
+  const sesion = await accesoCuadre(localId);
+  if (!esGerencia(sesion.rol)) throw new Error('Tu rol no puede ver el detalle de ventas del cuadre.');
   if (modoServidor) return cuadresDb.listarVentasDelCuadre(localId, fecha);
   const { desde, hasta } = rangoDelDia(fecha);
   return (await listarVentas({ localId, desde, hasta, limite: 5000 }))
@@ -5400,10 +4117,15 @@ export async function listarVentasDelCuadre(localId: string, fecha: string): Pro
     .map(ventaDelCuadre);
 }
 
-/** Los cuadres de un día de los locales que el usuario puede ver (todos para administrador y gerente, el suyo para el encargado). */
+/** Los cuadres de un día de los locales que el usuario puede usar. */
 export async function listarCuadresDelDia(fecha: string): Promise<CuadreCaja[]> {
   const sesion = await accesoCuadre();
-  if (!modoServidor) return (leerDB().cuadres ?? []).filter(c => c.fecha === fecha && puedeEnLocal(sesion, c.local_id));
+  if (!modoServidor) {
+    const locales = (await listarLocales()).filter(l => (sesion.rol === 'administrador' || localVigente(l)) &&
+      (sesion.rol === 'contador' || puedeEnLocal(sesion, l.id)));
+    const ids = new Set(locales.map(l => l.id));
+    return (leerDB().cuadres ?? []).filter(c => c.fecha === fecha && ids.has(c.local_id));
+  }
   return cuadresDb.listarCuadresDelDia(fecha);
 }
 

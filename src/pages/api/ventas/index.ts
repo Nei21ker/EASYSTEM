@@ -13,6 +13,7 @@ export const GET = conSesion(({ env, sesion, request }) => {
     limite: q.get('limite') ? Number(q.get('limite')) : undefined,
     localId: q.get('localId') ?? undefined,
     codigoUnidad: q.get('codigoUnidad') ?? undefined,
+    soloCashea: q.get('soloCashea') === '1',
   });
 });
 

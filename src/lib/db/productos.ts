@@ -1,7 +1,7 @@
 import { api } from '../api';
 import type { ExistenciasConfirmadas } from '../../utils/retiroLocal';
 import type { CambioPrecioCaja, GrupoPrecioFijoBs, MonedaPrecio, PrecioGuardadoCaja } from '../../utils/precioBs';
-import type { FilaAltaRapida, InventarioLocal, Producto, ProductoCreadoRapido, ProductoConRelaciones, ProductoStockBajo } from '../../types/database.types';
+import type { FilaAltaRapida, InventarioLocal, Producto, ProductoCantidadCashea, ProductoCreadoRapido, ProductoConRelaciones, ProductoStockBajo } from '../../types/database.types';
 
 /** Producto del catálogo con su stock en cada local que lo maneja (el servidor entrega solo los locales del usuario). */
 export type ProductoConInventario = ProductoConRelaciones & { inventario: InventarioLocal[] };
@@ -23,6 +23,11 @@ export async function obtenerProducto(id: string): Promise<ProductoConInventario
 
 export async function obtenerProductoPorCodigoBarras(codigoBarras: string): Promise<ProductoConInventario | null> {
   return (await api.get<{ producto: ProductoConInventario | null }>(`/api/productos/por-codigo/${encodeURIComponent(codigoBarras)}`)).producto;
+}
+
+export async function buscarProductoCantidadCashea(codigo: string, cajaCashea: string): Promise<ProductoCantidadCashea | null> {
+  const respuesta = await api.get<{ resultado: ProductoCantidadCashea | null }>(`/api/productos/por-codigo/${encodeURIComponent(codigo)}`, { cajaCashea });
+  return respuesta.resultado;
 }
 
 export async function listarProductosStockBajo(localId?: string | null, campana?: import('../../utils/alertasStock').ConsultaCampanaStock): Promise<ProductoStockBajo[]> {

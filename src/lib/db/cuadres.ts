@@ -1,6 +1,7 @@
 // Acceso al servidor del cuadre de caja diario. Solo lo usa inventoryService.ts.
 // Las fotos van al almacenamiento PRIVADO: nunca hay URL pública; se piden por la API con la sesión del usuario.
 import { api } from '../api';
+import { urlArchivoPrivado } from '../vistaPorRol';
 import type { CuadreCaja, EsperadoCuadre, TipoFotoCuadre, VentaDelCuadre } from '../../types/database.types';
 
 /** Los cuadres de un día (todos los locales que el usuario puede ver). */
@@ -48,5 +49,5 @@ export async function borrarFotos(rutas: string[]): Promise<void> {
 
 /** Dirección para ver una foto: pasa por la API, que exige la sesión y el acceso al cuadre de ese local. */
 export async function urlFirmada(ruta: string): Promise<string> {
-  return `/api/archivos/privado/${ruta}`;
+  return urlArchivoPrivado(ruta);
 }

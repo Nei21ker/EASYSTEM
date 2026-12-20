@@ -144,6 +144,52 @@ describe('liberar una venta en espera', () => {
 });
 
 describe('cobrar una venta en espera', () => {
+  it('conserva las etiquetas y el mínimo al cobrar con Cashea, y permite reintentar sin descontar otra vez', async () => {
+    await env.DB.prepare('UPDATE locales SET cashea_habilitado = 1 WHERE id = ?').bind(vidrios).run();
+    const codigos = ['VID000001', 'VID000002'];
+    const espera = await crearEspera(env, vendedor, { localId: vidrios, items: [{ producto_id: P1, cantidad: 2, unidades: codigos }] });
+    const pago = { metodo: 'USD_EFECTIVO' as const, monto_usd: 12, monto_bs: null };
+    const parcial = ventaDe(espera.id, {
+      operacion_pos: { id: crypto.randomUUID(), vendedor_id: otroVendedor.userId },
+      cashea: { orden: 'ESPERA-CASHEA-01', inicial_usd: 12, financiado_usd: 12 }, pagos: [pago],
+    });
+    parcial.items[0].unidades = codigos;
+    await rechazo(guardarVenta(env, otroVendedor, parcial), 400, 'cashea_datos_invalidos');
+    const datos = { ...parcial, total: 36, items: [{ ...parcial.items[0], cantidad: 3, unidades: ['VID000002', 'VID000003', 'VID000004'] }] };
+    await rechazo(guardarVenta(env, otroVendedor, datos), 409, 'unidad_reservada');
+    expect(await stock(P1)).toBe(10);
+    expect(await listarEspera(env, vendedor)).toHaveLength(1);
+
+    datos.items[0].unidades = [...codigos, 'VID000003'];
+    const venta = await guardarVenta(env, otroVendedor, datos);
+    expect(venta).toMatchObject({ cashea: { orden: 'ESPERA-CASHEA-01', inicial_usd: 12, financiado_usd: 24 }, items: [{ unidades: datos.items[0].unidades }] });
+    expect(await stock(P1)).toBe(7);
+    expect(await listarEspera(env, vendedor)).toHaveLength(0);
+    expect(await env.DB.prepare('SELECT estado, venta_id FROM pendientes WHERE id = ?').bind(espera.id).first()).toEqual({ estado: 'PAGADO', venta_id: venta.id });
+    expect((await guardarVenta(env, otroVendedor, datos)).id).toBe(venta.id);
+    expect(await stock(P1)).toBe(7);
+  });
+
+  it('acepta una sola operación Cashea si dos cajas cobran la misma reserva por cantidad', async () => {
+    const producto = 'por-cantidad-cashea';
+    await env.DB.prepare('UPDATE locales SET cashea_habilitado = 1 WHERE id = ?').bind(vidrios).run();
+    await env.DB.prepare(`INSERT INTO productos (id, codigo_barras, nombre, categoria, precio_venta, control_por_cantidad)
+      VALUES (?, '2000000000084', 'Vidrio por cantidad', 'Vidrios', 25, 1)`).bind(producto).run();
+    await registrarMovimientos(env, admin, [{ productoId: producto, tipo: 'ENTRADA', cantidad: 10, localId: vidrios }]);
+    const espera = await dejar(vendedor, [{ producto_id: producto, cantidad: 1 }]);
+    const cobrar = (cajero: Sesion, orden: string) => guardarVenta(env, cajero, ventaDe(espera.id, {
+      operacion_pos: { id: crypto.randomUUID(), vendedor_id: cajero.userId },
+      cashea: { orden, inicial_usd: 10, financiado_usd: 15 }, total: 25,
+      pagos: [{ metodo: 'USD_EFECTIVO', monto_usd: 10, monto_bs: null }],
+      items: [{ producto_id: producto, nombre: 'Vidrio por cantidad', codigo_barras: '2000000000084', cantidad: 1, precio_unitario: 25 }],
+    }));
+    const resultados = await Promise.allSettled([cobrar(vendedor, 'ORDEN-CAJA-1'), cobrar(otroVendedor, 'ORDEN-CAJA-2')]);
+    expect(resultados.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(resultados.find((r) => r.status === 'rejected')).toMatchObject({ reason: { codigo: 'espera_cerrada' } });
+    expect(await stock(producto)).toBe(9);
+    expect(await env.DB.prepare('SELECT COUNT(*) as n FROM ventas').first('n')).toBe(1);
+  });
+
   it('la venta cierra la espera en el mismo lote (con el folio) y no mueve el stock otra vez', async () => {
     const e = await dejar(vendedor, [{ producto_id: P1, cantidad: 2 }]);
     const venta = await guardarVenta(env, otroVendedor, ventaDe(e.id));

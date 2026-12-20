@@ -47,6 +47,7 @@ function esActivo(href: string, tambien: string[] = []) {
         {enlace.etiqueta}
       </a>
     ))}
+    <button id="nav-vista-por-rol" type="button" class="hidden w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">Vista por rol</button>
   </nav>
 
   <div class="border-t border-slate-200 px-4 py-4 dark:border-slate-800">
@@ -77,6 +78,7 @@ function esActivo(href: string, tambien: string[] = []) {
   import { obtenerContextoLocal } from '../../lib/inventoryService';
   import { ALCANCE_TODOS } from '../../lib/constantes-locales';
   import { enlaceVisible, enlacesNav } from '../../lib/navLinks';
+  import { modoServidor } from '../../lib/modo';
 
   const backdrop = document.getElementById('nav-backdrop') as HTMLDivElement;
   const sidebar = document.getElementById('nav-sidebar') as HTMLDivElement;
@@ -101,6 +103,10 @@ function esActivo(href: string, tambien: string[] = []) {
   });
 
   backdrop.addEventListener('click', cerrarMenu);
+  document.getElementById('nav-vista-por-rol')!.addEventListener('click', () => {
+    cerrarMenu();
+    window.dispatchEvent(new Event('easystem:abrir-vista-por-rol'));
+  });
   document.addEventListener('keydown', (e) => e.key === 'Escape' && cerrarMenu());
 
   for (const enlace of document.querySelectorAll<HTMLAnchorElement>('.nav-enlace')) {
@@ -110,6 +116,8 @@ function esActivo(href: string, tambien: string[] = []) {
   obtenerContextoLocal().then((contexto) => {
     if (!contexto) return;
     const { sesion, local, alcance } = contexto;
+    document.getElementById('nav-vista-por-rol')!.classList.toggle('hidden', !modoServidor || sesion.rol !== 'administrador');
+    document.getElementById('nav-cerrar-sesion')!.classList.toggle('hidden', !!sesion.vistaPorRol);
 
     for (const enlace of document.querySelectorAll<HTMLAnchorElement>('.nav-enlace')) {
       // Rol, enlaces propios de un tipo de local (Servicio técnico) y los ocultos en cierto local (Modelos en Controles)

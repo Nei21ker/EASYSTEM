@@ -8,10 +8,13 @@ import { crearAuth } from './auth';
 import type { Entorno } from './entorno';
 import { ErrorApi, baseDatosNoDisponible } from './errores';
 import { cargarLocales } from './repos/locales';
+import { leerVistaPorRol } from './vistaPorRol';
+import type { VistaPorRol } from '../utils/vistaPorRol';
 
 export type Rol = 'administrador' | 'gerente' | 'supervisor' | 'utility' | 'encargado' | 'vendedor' | 'tecnico' | 'contador' | typeof ROL_ENCARGADO_BARQUICENTER;
 
 export interface Sesion {
+  vistaPorRol?: VistaPorRol;
   userId: string;
   email: string;
   nombre: string;
@@ -91,7 +94,7 @@ export async function leerSesionYPerfil(env: Entorno, request: Request) {
 }
 
 /** La sesión de la petición (cookie de Better-Auth + perfil). Equivale a usuario_habilitado(): 401 si no puede operar. */
-export async function cargarSesion(env: Entorno, request: Request): Promise<Sesion> {
+export async function cargarSesionReal(env: Entorno, request: Request): Promise<Sesion> {
   const { userId, sesionId, emitidaMs, perfil } = await leerSesionYPerfil(env, request);
   if (!perfil) throw new ErrorApi(401, 'Tu cuenta no tiene un perfil asociado. Comunícate con el administrador.', 'sin_perfil');
   if (perfil.status !== 'active') {
@@ -112,6 +115,15 @@ export async function cargarSesion(env: Entorno, request: Request): Promise<Sesi
     debeCambiarClave: perfil.debe_cambiar_clave === 1,
   };
 }
+
+export async function cargarSesion(env: Entorno, request: Request): Promise<Sesion> {
+  const sesion = await cargarSesionReal(env, request);
+  const vista = await leerVistaPorRol(env, request, sesion);
+  return vista ? { ...sesion, rol: vista.rol, localId: vista.localId, userId: idDeVista(sesion.userId), vistaPorRol: vista } : sesion;
+}
+
+// Una vista genérica no representa las ventas, órdenes ni permisos individuales de otro usuario.
+export const idDeVista = (administradorId: string): string => `vista-por-rol:${administradorId}`;
 
 const sinLocalesVigentes = () =>
   new ErrorApi(403, 'La suscripción de tu local está suspendida. Comunícate con el administrador del sistema.', 'local_suspendido');
@@ -163,6 +175,11 @@ export async function alcanceNomina(env: Entorno, sesion: Sesion, localSolicitad
     return { tipo: 'locales', ids: [localSolicitado] };
   }
   return { tipo: 'locales', ids };
+}
+
+/** El contador elige entre los locales vigentes. Los demás usan su alcance habitual. */
+export function alcanceCuadre(env: Entorno, sesion: Sesion, localId?: string): Promise<Alcance> {
+  return sesion.rol === 'contador' ? alcanceNomina(env, sesion, localId) : alcanceDe(env, sesion, localId);
 }
 
 /** ¿Puede esta sesión usar ese local de negocio? (local_accesible) */

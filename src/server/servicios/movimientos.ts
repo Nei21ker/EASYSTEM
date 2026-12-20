@@ -104,7 +104,7 @@ function validarEntradas(entradas: EntradaMovimiento[]): void {
   if (unidades > MAX_UNIDADES) throw new ErrorApi(400, `Son demasiadas unidades para una sola petición (máximo ${MAX_UNIDADES}).`, 'lote_grande');
 }
 
-async function validarPermisos(env: Entorno, sesion: Sesion, entradas: EntradaMovimiento[], origenValidado?: string): Promise<void> {
+async function validarPermisos(env: Entorno, sesion: Sesion, entradas: EntradaMovimiento[], origenValidado?: string | ReadonlySet<string>): Promise<void> {
   if (entradas.some((e) => esEntradaStock(e.tipo) || e.tipo === 'CAMBIO_SALIDA') && !esGerencia(sesion.rol)) {
     throw new ErrorApi(403, 'Tu rol no puede registrar entradas de inventario.', 'sin_permiso');
   }
@@ -112,15 +112,15 @@ async function validarPermisos(env: Entorno, sesion: Sesion, entradas: EntradaMo
     throw new ErrorApi(403, 'Solo el administrador, el gerente o el encargado pueden dar de baja mercancía.', 'sin_permiso');
   }
   for (const localId of new Set(entradas.map((e) => e.localId))) {
-    if (localId === origenValidado) continue;
+    if (typeof origenValidado === 'string' ? localId === origenValidado : origenValidado?.has(localId)) continue;
     if (!(await localAccesible(env, sesion, localId))) throw new ErrorApi(403, 'No tienes acceso a ese local.', 'sin_permiso');
   }
 }
 
 /** Registra uno o varios movimientos en UN lote atómico (todo o nada). Devuelve, por movimiento, TODAS sus unidades. */
-export async function registrarMovimientos(env: Entorno, sesion: Sesion, entradas: EntradaMovimiento[], extra?: SentenciasExtra, origenValidado?: string): Promise<ResultadoMovimiento[]> {
+export async function registrarMovimientos(env: Entorno, sesion: Sesion, entradas: EntradaMovimiento[], extra?: SentenciasExtra, origenValidado?: string | ReadonlySet<string>): Promise<ResultadoMovimiento[]> {
   validarEntradas(entradas);
-  // Solo el servicio de repuestos delega un origen tras comprobar acceso a la orden y la política por categoría.
+  // Repuestos y Cashea pueden delegar orígenes que sus servicios ya verificaron.
   await validarPermisos(env, sesion, entradas, origenValidado);
 
   // Con dos ventas simultáneas "por orden de llegada" pueden elegir la misma unidad: la segunda aborta y se vuelve a elegir
@@ -211,7 +211,8 @@ async function aplicar(env: Entorno, sesion: Sesion, entradas: EntradaMovimiento
   }
   const colas = new Map<string, string[]>();
   for (const localId of new Set(entradas.filter((e) => esSalidaStock(e.tipo)).map((e) => e.localId))) {
-    const productos = [...new Set(entradas.filter((e) => esSalidaStock(e.tipo) && e.localId === localId && !porCantidad.has(e.productoId)).map((e) => e.productoId))];
+    const productos = [...new Set(entradas.filter((e) => esSalidaStock(e.tipo) && e.localId === localId &&
+      !porCantidad.has(e.productoId) && e.cantidad > (e.unidadCodigos?.length ?? 0)).map((e) => e.productoId))];
     for (const tramo of tramos(productos)) {
       const filas = await db
         .prepare(`SELECT codigo, estado, producto_id, local_id FROM unidades_producto WHERE local_id = ? AND estado = 'DISPONIBLE' AND producto_id IN (${marcas(tramo.length)}) ORDER BY created_at, rowid`)
@@ -289,7 +290,7 @@ async function aplicar(env: Entorno, sesion: Sesion, entradas: EntradaMovimiento
       for (const codigo of indicadasMov) {
         const u = unidades.get(codigo);
         if (!u || u.estado !== 'DISPONIBLE' || u.producto_id !== e.productoId || u.local_id !== e.localId) {
-          throw new ErrorApi(409, MSG_NO_DISPONIBLE, 'unidad_no_disponible');
+          throw new ErrorApi(409, `La pieza ${codigo} de «${nombre}» ya no está disponible en el local indicado.`, 'unidad_no_disponible');
         }
         u.estado = 'VENDIDA';
         codigos.push(codigo);

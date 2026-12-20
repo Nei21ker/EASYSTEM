@@ -35,12 +35,13 @@ export async function autorizarDanados(pedido: { email?: string; clave: string; 
 }
 
 /** Ventas recientes (más nuevas primero), opcionalmente dentro de un rango de fechas. El vendedor solo recibe las suyas. */
-export async function listarVentas(opciones: { desde?: Date; hasta?: Date; limite: number; localId?: string | null }): Promise<Venta[]> {
+export async function listarVentas(opciones: { desde?: Date; hasta?: Date; limite: number; localId?: string | null; soloCashea?: boolean }): Promise<Venta[]> {
   return api.get<Venta[]>('/api/ventas', {
     desde: opciones.desde?.toISOString(),
     hasta: opciones.hasta?.toISOString(),
     limite: opciones.limite,
     localId: opciones.localId,
+    soloCashea: opciones.soloCashea ? 1 : undefined,
   });
 }
 

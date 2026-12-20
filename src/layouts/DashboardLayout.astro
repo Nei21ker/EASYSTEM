@@ -7,6 +7,7 @@ import ContextoLocal from '../components/layout/ContextoLocal.astro';
 import VisorImagen from '../components/layout/VisorImagen.astro';
 import PerfilUsuario from '../components/layout/PerfilUsuario.astro';
 import AvisoNavegador from '../components/layout/AvisoNavegador.astro';
+import VistaPorRol from '../components/layout/VistaPorRol.astro';
 import '../styles/global.css';
 import type { Rol } from '../lib/auth';
 
@@ -44,6 +45,7 @@ const { titulo, subtitulo, roles, tituloPestana } = Astro.props;
   </head>
   <body class="min-h-screen bg-slate-50 dark:bg-slate-950">
     <AvisoNavegador />
+    <VistaPorRol />
     <!-- oculto hasta que el guard de auth confirme sesión (evita destello de contenido protegido) -->
     <div id="app-shell" data-roles={roles?.join(',') ?? ''} class="flex min-h-screen" style="visibility:hidden">
       <Sidebar />

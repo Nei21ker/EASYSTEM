@@ -1,39 +1,32 @@
 ---
 import DashboardLayout from '../layouts/DashboardLayout.astro';
 import StatCard from '../components/dashboard/StatCard.astro';
-import CuadreCaja from '../components/reportes/CuadreCaja.astro';
+const claseRango = 'rp-rango min-h-10 rounded-lg border border-slate-200 px-2 py-2 text-xs font-medium text-slate-600 transition dark:border-slate-700 dark:text-slate-300';
 ---
 
 <DashboardLayout
-  titulo="Reportes y cuadre"
-  subtitulo="Ventas, categorías más vendidas y cuadre de caja del día"
+  titulo="Reportes"
+  subtitulo="Ventas, ingresos y categorías más vendidas"
   roles={['administrador', 'gerente']}
 >
   <div id="rp-pantalla" class="space-y-6 print:hidden">
-    <!-- Filtro de rango de fechas -->
-    <div class="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-slate-900">
-      <div class="flex flex-wrap items-center gap-2">
-        <button data-rango="hoy" class="rp-rango rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition dark:border-slate-700 dark:text-slate-300">Hoy</button>
-        <button data-rango="semana" class="rp-rango rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition dark:border-slate-700 dark:text-slate-300">Esta semana</button>
-        <button data-rango="mes" class="rp-rango rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition dark:border-slate-700 dark:text-slate-300">Este mes</button>
-        <button data-rango="personalizado" class="rp-rango rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition dark:border-slate-700 dark:text-slate-300">Personalizado</button>
-        <div id="rp-personalizado" class="hidden items-center gap-2">
-          <input id="rp-desde" type="date" class="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
-          <span class="text-xs text-slate-400">a</span>
-          <input id="rp-hasta" type="date" class="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white" />
-        </div>
+    <div class="space-y-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4 dark:border-slate-800 dark:bg-slate-900">
+      <div class="grid grid-cols-3 gap-2" role="group" aria-label="Período del reporte">
+        <button type="button" data-rango="hoy" class={claseRango}>Hoy</button>
+        <button type="button" data-rango="semana" class={claseRango}>Esta semana</button>
+        <button type="button" data-rango="mes" class={claseRango}>Este mes</button>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <button id="rp-cuadre" type="button" class="bg-marca rounded-lg px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:brightness-110">
-          Cuadre de caja del día
-        </button>
-        <button id="rp-imprimir" type="button" class="rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-brand-700">
-          Generar reporte (PDF / Imprimir)
-        </button>
-        <!-- Solo el administrador (se muestra desde el script) -->
-        <button id="rp-resetear" type="button" class="hidden rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50 dark:border-red-500/40 dark:text-red-400 dark:hover:bg-red-500/10">
-          Resetear reportes
-        </button>
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" data-rango="personalizado" aria-controls="rp-personalizado" class={claseRango}>Personalizado</button>
+        <button id="rp-imprimir" type="button" class="min-h-10 rounded-lg border border-slate-200 px-2 py-2 text-xs font-semibold text-brand-700 transition hover:bg-brand-50 dark:border-slate-700 dark:text-brand-300 dark:hover:bg-slate-800">Exportar PDF</button>
+      </div>
+      <div id="rp-personalizado" class="hidden grid-cols-2 gap-2">
+        <label class="min-w-0 text-xs text-slate-600 dark:text-slate-300">Desde
+          <input id="rp-desde" type="date" class="mt-1 w-full min-w-0 rounded-lg border border-slate-200 px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </label>
+        <label class="min-w-0 text-xs text-slate-600 dark:text-slate-300">Hasta
+          <input id="rp-hasta" type="date" class="mt-1 w-full min-w-0 rounded-lg border border-slate-200 px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800" />
+        </label>
       </div>
     </div>
 
@@ -95,7 +88,7 @@ import CuadreCaja from '../components/reportes/CuadreCaja.astro';
   <!-- Reporte imprimible: oculto en pantalla, es lo único visible al imprimir -->
   <div id="rp-imprimible" class="hidden print:block"></div>
 
-  <CuadreCaja />
+  <button id="rp-resetear" type="button" class="hidden rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50 print:hidden dark:border-red-500/40 dark:text-red-400 dark:hover:bg-red-500/10">Resetear reportes</button>
 
   <dialog id="rp-reset-dialogo" class="m-auto w-[min(94vw,30rem)] rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
     <div class="space-y-4 px-5 py-5 text-sm">
@@ -123,7 +116,7 @@ import CuadreCaja from '../components/reportes/CuadreCaja.astro';
 <script>
   import Chart from 'chart.js/auto';
   import * as inventoryService from '../lib/inventoryService';
-  import { obtenerSesionActual } from '../lib/auth';
+  import { esGlobal, obtenerSesionActual } from '../lib/auth';
   import { formatearBolivares, formatearMoneda } from '../utils/format';
 import { alCambiarDatos } from '../lib/realtime';
   import { esMetodoBolivares } from '../utils/pagos';
@@ -234,6 +227,8 @@ import { alCambiarDatos } from '../lib/realtime';
   function marcarBotonActivo() {
     for (const boton of botonesRango) {
       const activo = boton.dataset.rango === rangoActual;
+      boton.setAttribute('aria-pressed', String(activo));
+      if (boton.dataset.rango === 'personalizado') boton.setAttribute('aria-expanded', String(activo));
       boton.classList.toggle('bg-brand-600', activo);
       boton.classList.toggle('text-white', activo);
       boton.classList.toggle('border-brand-600', activo);
@@ -404,7 +399,7 @@ import { alCambiarDatos } from '../lib/realtime';
   for (const boton of botonesRango) {
     boton.addEventListener('click', () => {
       rangoActual = boton.dataset.rango as RangoPreestablecido;
-      contenedorPersonalizado.classList.toggle('flex', rangoActual === 'personalizado');
+      contenedorPersonalizado.classList.toggle('grid', rangoActual === 'personalizado');
       contenedorPersonalizado.classList.toggle('hidden', rangoActual !== 'personalizado');
       actualizarReporte();
     });
@@ -413,7 +408,6 @@ import { alCambiarDatos } from '../lib/realtime';
   inputDesde.addEventListener('change', () => rangoActual === 'personalizado' && actualizarReporte());
   inputHasta.addEventListener('change', () => rangoActual === 'personalizado' && actualizarReporte());
   document.getElementById('rp-imprimir')?.addEventListener('click', () => window.print());
-  document.getElementById('rp-cuadre')?.addEventListener('click', () => window.dispatchEvent(new Event('easystem:abrir-cuadre')));
 
   // --- Resetear los reportes (solo el administrador) ---
   const dialogoReset = document.getElementById('rp-reset-dialogo') as HTMLDialogElement;
@@ -519,6 +513,7 @@ import { alCambiarDatos } from '../lib/realtime';
   }
 
   void inventoryService.obtenerContextoLocal().then((contexto) => {
+    if (!esGlobal(contexto?.sesion.rol)) return;
     // Una venta, devolución o entrada actualiza el reporte del local afectado.
     alCambiarDatos(['ventas', 'devoluciones', 'movimientos_inventario', 'productos'], cargarReporte, 2000, contexto?.local?.id);
     return cargarReporte();

@@ -36,6 +36,8 @@ export function prepararItemsDevueltos(vendidos: VentaItem[], anteriores: VentaI
     if (pedido.cantidad - elegidas.length > sinCodigo) {
       throw new Error(`Escanea o selecciona el código de cada pieza de «${original.nombre}» que devuelve el cliente.`);
     }
-    return { ...original, cantidad: pedido.cantidad, unidades: elegidas.length ? elegidas : undefined };
+    const origenes = elegidas.filter((codigo) => original.origenes_unidades?.[codigo]);
+    return { ...original, cantidad: pedido.cantidad, unidades: elegidas.length ? elegidas : undefined,
+      origenes_unidades: origenes.length ? Object.fromEntries(origenes.map((codigo) => [codigo, original.origenes_unidades![codigo]])) : undefined };
   });
 }

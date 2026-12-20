@@ -12,7 +12,7 @@ export const prerender = false;
  */
 export const GET: APIRoute = async ({ request }) => {
   try {
-    return Response.json(await estadoCuenta(env as unknown as Entorno, request));
+    return Response.json(await estadoCuenta(env as unknown as Entorno, request), { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err) {
     return respuestaError(err);
   }

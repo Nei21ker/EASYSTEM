@@ -26,7 +26,7 @@ async function leerJsonPublico(url: string): Promise<unknown> {
   }
 }
 
-async function resolverCotizaciones(env: Entorno, fecha: string, hoy?: string): Promise<Pick<NominaSemanal, 'tasa' | 'tasaReferencia'>> {
+async function resolverCotizaciones(env: Entorno, fecha: string, hoy?: string, soloLectura = false): Promise<Pick<NominaSemanal, 'tasa' | 'tasaReferencia'>> {
   const guardada = await env.DB.prepare(seleccionarTasa).bind(fecha).first<TasaEuroNomina>();
   if (guardada) return { tasa: guardada, tasaReferencia: null };
   const [historico, vigente, dolarApi] = await Promise.all([
@@ -35,12 +35,12 @@ async function resolverCotizaciones(env: Entorno, fecha: string, hoy?: string): 
     leerJsonPublico('https://ve.dolarapi.com/v1/euros/oficial'),
   ]);
   const bcvToday = leerEuroBcv(historico, fecha) ?? leerEuroBcv(vigente, fecha);
-  if (bcvToday !== null) return { tasa: await guardarTasa(env, fecha, bcvToday, 'BCV Today', null), tasaReferencia: null };
+  if (bcvToday !== null) return { tasa: soloLectura ? { fecha_valor: fecha, tasa: bcvToday, fuente: 'BCV Today' } : await guardarTasa(env, fecha, bcvToday, 'BCV Today', null), tasaReferencia: null };
   const dato = dolarApi as { moneda?: string; fuente?: string; promedio?: number; fechaActualizacion?: string } | null;
   const fechaDolarApi = dato?.moneda === 'EUR' && dato.fuente === 'oficial' && typeof dato.fechaActualizacion === 'string'
     ? dato.fechaActualizacion.slice(0, 10) : null;
   if (fechaDolarApi === fecha && tasaEuroValida(dato?.promedio)) {
-    return { tasa: await guardarTasa(env, fecha, dato.promedio, 'DolarApi', null), tasaReferencia: null };
+    return { tasa: soloLectura ? { fecha_valor: fecha, tasa: dato.promedio, fuente: 'DolarApi' } : await guardarTasa(env, fecha, dato.promedio, 'DolarApi', null), tasaReferencia: null };
   }
   if (!hoy) return { tasa: null, tasaReferencia: null };
 
@@ -108,7 +108,7 @@ export async function cargarNominaSemanal(env: Entorno, sesion: Sesion, inicio: 
   const fechaValor = fechaEuroSemana(inicio);
   const [pagos, cotizaciones] = await Promise.all([
     env.DB.prepare('SELECT * FROM nomina_semanal WHERE semana_inicio = ? AND ' + sql).bind(inicio, ...valores).all<PagoSemanal>(),
-    inicio <= fechaPago && (alcance.tipo === 'todos' || alcance.ids.length > 0) ? resolverCotizaciones(env, fechaValor, fechaPago) : { tasa: null, tasaReferencia: null },
+    inicio <= fechaPago && (alcance.tipo === 'todos' || alcance.ids.length > 0) ? resolverCotizaciones(env, fechaValor, fechaPago, !!sesion.vistaPorRol) : { tasa: null, tasaReferencia: null },
   ]);
   const necesitaUsd = pagos.results.some((pago) => !pago.pagado_en && descuentosGuardados(pago).divisa?.moneda === 'USD');
   const tasaUsd = necesitaUsd ? await resolverTasaUsd(env, fechaValor) : null;

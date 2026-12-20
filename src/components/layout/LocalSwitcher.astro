@@ -125,7 +125,7 @@
       const local = contexto.local;
       if (contexto.sesion.rol === 'contador') {
         etiqueta.textContent = 'Vista actual';
-        texto.textContent = 'Nómina · Todos los locales';
+        texto.textContent = location.pathname.replace(/\/$/, '') === '/cuadre' ? 'Cuadre por local' : 'Nómina · Todos los locales';
       } else {
         texto.textContent = local ? [local.sede?.trim(), local.nombre].filter(Boolean).join(' · ') : 'Sin local asignado';
       }

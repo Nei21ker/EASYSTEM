@@ -1,4 +1,5 @@
 import { api } from '../api';
+import { urlArchivoPrivado } from '../vistaPorRol';
 import type { Empleado, LineaReventa, NuevoEmpleado, Nomina, ProductoReventa } from '../../types/database.types';
 
 /** Empleados de todos los locales a los que el usuario tiene acceso (administrador, gerente y contador). */
@@ -94,7 +95,7 @@ export async function eliminarComprobante(ruta: string | null | undefined): Prom
 
 /** Dirección de una captura: el archivo es privado y solo se entrega con la sesión (y el acceso a la nómina del local). */
 export async function urlComprobante(ruta: string): Promise<string> {
-  return `/api/archivos/privado/${ruta}`;
+  return urlArchivoPrivado(ruta);
 }
 
 export async function eliminarNomina(id: string): Promise<void> {

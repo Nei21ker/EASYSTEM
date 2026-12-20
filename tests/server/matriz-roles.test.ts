@@ -53,6 +53,8 @@ function casos(): Caso[] {
   const orden = { local_id: accesorios, cliente_cedula: 'V-1234567', cliente_nombre: 'Ana', cliente_telefono: '0414', equipo_marca: 'Marca', equipo_modelo: 'M', falla_reportada: 'No enciende' };
   const movimiento = (tipo: string) => ({ productoId: p, tipo, cantidad: 1, localId: accesorios, motivo: 'Matriz' });
   return [
+    { archivo: 'cuenta/vista-por-rol.ts', metodo: 'POST', url: '/api/cuenta/vista-por-rol', cuerpo: { rol: 'gerente', localId: null }, permitidos: ['administrador'] },
+    { archivo: 'cuenta/vista-por-rol.ts', metodo: 'DELETE', url: '/api/cuenta/vista-por-rol', permitidos: ['administrador'] },
     // Catálogo y locales
     { archivo: 'locales/index.ts', metodo: 'GET', url: '/api/locales', permitidos: TODOS },
     { archivo: 'locales/index.ts', metodo: 'POST', url: '/api/locales', cuerpo: { nombre: 'Barquicenter Accesorios', tipo: 'accesorios', sede: 'Barquicenter' }, permitidos: ['administrador'] },
@@ -163,19 +165,19 @@ function casos(): Caso[] {
     { archivo: 'ordenes/resetear.ts', metodo: 'POST', url: '/api/ordenes/resetear', cuerpo: { local_id: servicio, simular: true }, permitidos: ['administrador'] },
     { archivo: 'ordenes/tecnicos.ts', metodo: 'GET', url: `/api/ordenes/tecnicos?localId=${accesorios}`, permitidos: CAJERO },
     // Cuadre de caja
-    { archivo: 'cuadres/index.ts', metodo: 'GET', url: `/api/cuadres?fecha=${dia}`, permitidos: GERENCIA },
-    { archivo: 'cuadres/[localId]/[fecha]/index.ts', metodo: 'GET', url: `/api/cuadres/${accesorios}/${dia}`, params: { localId: accesorios, fecha: dia }, permitidos: GERENCIA },
-    { archivo: 'cuadres/[localId]/[fecha]/index.ts', metodo: 'PUT', url: `/api/cuadres/${accesorios}/${dia}`, params: { localId: accesorios, fecha: dia }, cuerpo: { contado: [], fotos: [], notas: null, cerrar: false }, permitidos: GERENCIA },
-    { archivo: 'cuadres/[localId]/[fecha]/esperado.ts', metodo: 'GET', url: `/api/cuadres/${accesorios}/${dia}/esperado`, params: { localId: accesorios, fecha: dia }, permitidos: GERENCIA },
+    { archivo: 'cuadres/index.ts', metodo: 'GET', url: `/api/cuadres?fecha=${dia}`, permitidos: TODOS },
+    { archivo: 'cuadres/[localId]/[fecha]/index.ts', metodo: 'GET', url: `/api/cuadres/${accesorios}/${dia}`, params: { localId: accesorios, fecha: dia }, permitidos: TODOS },
+    { archivo: 'cuadres/[localId]/[fecha]/index.ts', metodo: 'PUT', url: `/api/cuadres/${accesorios}/${dia}`, params: { localId: accesorios, fecha: dia }, cuerpo: { contado: [], fotos: [], notas: null, cerrar: false }, permitidos: TODOS },
+    { archivo: 'cuadres/[localId]/[fecha]/esperado.ts', metodo: 'GET', url: `/api/cuadres/${accesorios}/${dia}/esperado`, params: { localId: accesorios, fecha: dia }, permitidos: TODOS },
     { archivo: 'cuadres/[localId]/[fecha]/ventas.ts', metodo: 'GET', url: `/api/cuadres/${accesorios}/${dia}/ventas`, params: { localId: accesorios, fecha: dia }, permitidos: GERENCIA },
     { archivo: 'cuadres/[localId]/[fecha]/reabrir.ts', metodo: 'POST', url: `/api/cuadres/${accesorios}/${dia}/reabrir`, params: { localId: accesorios, fecha: dia }, permitidos: GLOBAL },
     // Archivos
     { archivo: 'archivos/producto/[id].ts', metodo: 'PUT', url: `/api/archivos/producto/${p}`, params: { id: p }, cuerpo: FOTO, tipo: 'image/jpeg', permitidos: GERENCIA },
     { archivo: 'archivos/producto/[id].ts', metodo: 'DELETE', url: '/api/archivos/producto/foto?url=otra', params: { id: 'foto' }, permitidos: GERENCIA },
-    { archivo: 'archivos/privado/[...ruta].ts', metodo: 'GET', url: `/api/archivos/privado/cuadres-caja/${accesorios}/${dia}/EFECTIVO-1-1.jpg`, params: { ruta: `cuadres-caja/${accesorios}/${dia}/EFECTIVO-1-1.jpg` }, permitidos: GERENCIA },
+    { archivo: 'archivos/privado/[...ruta].ts', metodo: 'GET', url: `/api/archivos/privado/cuadres-caja/${accesorios}/${dia}/EFECTIVO-1-1.jpg`, params: { ruta: `cuadres-caja/${accesorios}/${dia}/EFECTIVO-1-1.jpg` }, permitidos: TODOS },
     { archivo: 'archivos/privado/[...ruta].ts', metodo: 'GET', url: `/api/archivos/privado/comprobantes-nomina/${accesorios}/x.jpg`, params: { ruta: `comprobantes-nomina/${accesorios}/x.jpg` }, permitidos: NOMINA },
-    { archivo: 'archivos/privado/[...ruta].ts', metodo: 'PUT', url: '/api/archivos/privado/x', params: { ruta: `cuadres-caja/${accesorios}/${dia}/EFECTIVO-1-1.jpg` }, cuerpo: FOTO, tipo: 'image/jpeg', permitidos: GERENCIA },
-    { archivo: 'archivos/privado/[...ruta].ts', metodo: 'DELETE', url: '/api/archivos/privado/x', params: { ruta: `cuadres-caja/${accesorios}/${dia}/EFECTIVO-1-1.jpg` }, permitidos: GERENCIA },
+    { archivo: 'archivos/privado/[...ruta].ts', metodo: 'PUT', url: '/api/archivos/privado/x', params: { ruta: `cuadres-caja/${accesorios}/${dia}/EFECTIVO-1-1.jpg` }, cuerpo: FOTO, tipo: 'image/jpeg', permitidos: TODOS },
+    { archivo: 'archivos/privado/[...ruta].ts', metodo: 'DELETE', url: '/api/archivos/privado/x', params: { ruta: `cuadres-caja/${accesorios}/${dia}/EFECTIVO-1-1.jpg` }, permitidos: TODOS },
     // Usuarios y suscripciones
     { archivo: 'usuarios/index.ts', metodo: 'GET', url: '/api/usuarios', permitidos: GLOBAL },
     { archivo: 'usuarios/index.ts', metodo: 'POST', url: '/api/usuarios', cuerpo: { email: 'matriz@x.com', nombre: 'Matriz', clave: 'clave-segura-1', rol: 'utility', localId: null }, permitidos: GLOBAL },

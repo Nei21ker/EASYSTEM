@@ -1,8 +1,7 @@
-// Cuadre de caja diario por local (migración 0034 de Postgres). Reglas: administrador, gerente y encargado (este solo
-// de su local); un cuadre por local y día; ABIERTO (borrador) → CERRADO; cerrado no se modifica (solo se reabre, y eso lo
+// Cuadre de caja diario por local. Un cuadre por local y día; ABIERTO (borrador) → CERRADO; cerrado no se modifica (solo se reabre, y eso lo
 // hacen únicamente el administrador y el gerente). LO ESPERADO LO CALCULA EL SERVIDOR con las ventas y devoluciones de
 // ese local y día del negocio: quien cuadra declara lo contado y puede adjuntar un respaldo.
-import { esGerencia, esGlobal, localAccesible, alcanceDe, condicionAlcance, type Sesion } from '../authz';
+import { esGerencia, esGlobal, alcanceCuadre, condicionAlcance, type Sesion } from '../authz';
 import { sentenciasCambio } from '../cambios';
 import type { Entorno } from '../entorno';
 import { ErrorApi } from '../errores';
@@ -36,10 +35,8 @@ function validarFecha(fecha: string): void {
   }
 }
 
-/** Administrador, gerente o encargado con acceso a ese local (el contador, el vendedor y el técnico no). */
 async function exigirAcceso(env: Entorno, sesion: Sesion, localId: string): Promise<void> {
-  if (!esGerencia(sesion.rol)) throw new ErrorApi(403, 'Tu rol no tiene acceso al cuadre de caja.', 'sin_permiso');
-  if (!(await localAccesible(env, sesion, localId))) throw new ErrorApi(403, 'Solo puedes hacer el cuadre de tu local.', 'sin_permiso');
+  await alcanceCuadre(env, sesion, localId);
 }
 
 /** Lo que el sistema esperaba cobrar ese día en ese local, por tipo de cobro (neto de vuelto y reembolsos). */
@@ -81,6 +78,7 @@ export async function calcularEsperadoCuadre(env: Entorno, sesion: Sesion, local
 
 /** Ventas del mismo local y día de negocio, consultadas al abrir el desglose del cuadre. */
 export async function listarVentasDelCuadre(env: Entorno, sesion: Sesion, localId: string, fecha: string): Promise<VentaDelCuadre[]> {
+  if (!esGerencia(sesion.rol)) throw new ErrorApi(403, 'Tu rol no puede ver el detalle de ventas del cuadre.', 'sin_permiso');
   await exigirAcceso(env, sesion, localId);
   validarFecha(fecha);
   const { desde, hasta } = rangoDelDiaUTC(fecha, env.ZONA_HORARIA ?? ZONA_POR_DEFECTO);
@@ -103,9 +101,9 @@ export async function listarVentasDelCuadre(env: Entorno, sesion: Sesion, localI
 }
 
 export async function listarCuadresDelDia(env: Entorno, sesion: Sesion, fecha: string): Promise<CuadreCaja[]> {
-  if (!esGerencia(sesion.rol)) throw new ErrorApi(403, 'Tu rol no tiene acceso al cuadre de caja.', 'sin_permiso');
+  const alcance = await alcanceCuadre(env, sesion);
   validarFecha(fecha);
-  const { sql, valores } = condicionAlcance(await alcanceDe(env, sesion), 'local_id');
+  const { sql, valores } = condicionAlcance(alcance, 'local_id');
   const filas = await env.DB.prepare(`SELECT * FROM cuadres_caja WHERE fecha = ? AND ${sql} ORDER BY local_id`).bind(fecha, ...valores).all<Record<string, unknown>>();
   return filas.results.map(aCuadre);
 }

@@ -1,30 +1,60 @@
 ---
-// Pestañas del módulo "Historial": Ventas realizadas y Movimientos (cada una es su página, con sus filtros y su carga propia).
-// Solo la gerencia ve las dos; el técnico solo tiene Movimientos y no ve la barra.
+import { rutasHistorial, type PestanaHistorial } from '../../lib/pestanaHistorial';
+
 interface Props {
-  activa: 'ventas' | 'movimientos';
+  activa: PestanaHistorial;
 }
 const { activa } = Astro.props;
-const clase = (esta: boolean) =>
-  `rounded-lg border px-4 py-2 text-center text-sm font-semibold transition ${
-    esta
-      ? 'border-brand-600 bg-brand-600 text-white shadow-sm'
-      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
-  }`;
+const clase = 'rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-center text-sm font-semibold text-slate-700 transition hover:bg-slate-50 aria-[current=page]:border-brand-600 aria-[current=page]:bg-brand-600 aria-[current=page]:text-white dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:aria-[current=page]:border-brand-600 dark:aria-[current=page]:bg-brand-600 dark:aria-[current=page]:text-white';
 ---
 
-<nav id="historial-pestanas" class="mb-4 hidden grid-cols-2 gap-2 sm:flex" aria-label="Historial">
-  <a href="/historial-ventas" class={clase(activa === 'ventas')} aria-current={activa === 'ventas' ? 'page' : undefined}>Ventas realizadas</a>
-  <a href="/movimientos" class={clase(activa === 'movimientos')} aria-current={activa === 'movimientos' ? 'page' : undefined}>Movimientos</a>
+<nav id="historial-pestanas" class="mb-4 hidden grid-cols-3 gap-2" aria-label="Historial">
+  <a data-pestana="ventas" href={rutasHistorial.ventas} class={clase} aria-current={activa === 'ventas' ? 'page' : undefined}>Ventas</a>
+  <a data-pestana="cashea" href={rutasHistorial.cashea} class={clase}>Cashea</a>
+  <a data-pestana="movimientos" href={rutasHistorial.movimientos} class={clase} aria-current={activa === 'movimientos' ? 'page' : undefined}>Movimientos</a>
 </nav>
 
 <script>
   import { esGerencia, obtenerSesionActual } from '../../lib/auth';
+  import { EVENTO_PESTANA_HISTORIAL, pestanaHistorial, rutasHistorial, type PestanaHistorial } from '../../lib/pestanaHistorial';
+
+  const barra = document.getElementById('historial-pestanas')!;
+  const enlaces = barra.querySelectorAll<HTMLAnchorElement>('a[data-pestana]');
+  const ventas = document.getElementById('historial-ventas-panel')!;
+  const movimientos = document.getElementById('historial-movimientos-panel')!;
+  let activa: PestanaHistorial | undefined;
+
+  function mostrar(pestana: PestanaHistorial) {
+    if (pestana === activa) return;
+    if (activa && activa !== 'movimientos') {
+      for (const dialogo of ventas.querySelectorAll<HTMLDialogElement>('dialog[open]')) dialogo.close();
+    }
+    activa = pestana;
+    ventas.hidden = pestana === 'movimientos';
+    movimientos.hidden = !ventas.hidden;
+    for (const enlace of enlaces) {
+      if (enlace.dataset.pestana === pestana) enlace.setAttribute('aria-current', 'page');
+      else enlace.removeAttribute('aria-current');
+    }
+    window.dispatchEvent(new CustomEvent<PestanaHistorial>(EVENTO_PESTANA_HISTORIAL, { detail: pestana }));
+  }
+
+  const mostrarUrl = () => mostrar(pestanaHistorial(new URL(location.href)));
+  mostrarUrl();
+  window.addEventListener('popstate', mostrarUrl);
 
   void obtenerSesionActual().then((sesion) => {
     if (!esGerencia(sesion?.rol)) return;
-    const barra = document.getElementById('historial-pestanas');
-    barra?.classList.remove('hidden');
-    barra?.classList.add('grid', 'sm:flex');
+    barra.classList.replace('hidden', 'grid');
+    barra.addEventListener('click', (evento) => {
+      if (evento.button !== 0 || evento.metaKey || evento.ctrlKey || evento.shiftKey || evento.altKey) return;
+      const enlace = (evento.target as Element).closest<HTMLAnchorElement>('a[data-pestana]');
+      if (!enlace) return;
+      evento.preventDefault();
+      const pestana = enlace.dataset.pestana as PestanaHistorial;
+      if (pestana === activa) return;
+      history.pushState(null, '', rutasHistorial[pestana]);
+      mostrar(pestana);
+    });
   });
 </script>

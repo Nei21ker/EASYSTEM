@@ -8,7 +8,7 @@ const claseBoton = `inline-flex size-11 shrink-0 items-center justify-center rou
 
 <div data-pos-qr-foto={destino}>
   <div class:list={['flex items-center', enBuscador
-    ? 'gap-1 rounded-lg border border-slate-200 bg-white pr-1 focus-within:border-brand-500 focus-within:ring-1 focus-within:ring-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:focus-within:border-brand-500'
+    ? 'gap-1 rounded-lg border border-slate-200 bg-white pr-1 dark:border-slate-700 dark:bg-slate-800'
     : 'gap-3']}>
     <slot />
     <button type="button" data-abrir-escaner aria-label="Escanear con la cámara" title="Escanear con la cámara" class={claseBoton}>

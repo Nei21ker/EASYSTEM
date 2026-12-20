@@ -151,6 +151,10 @@ export const esquemaVenta = z.object({
 });
 
 export const esquemaVentaPos = esquemaVenta.extend({
+  items: z.array(esquemaItemVenta.extend({
+    origenes_unidades: z.record(z.string().regex(/^[A-Z]{2,4}[0-9]{6,}$/), z.object({ local_id: z.string().max(100) })).optional(),
+    origen_cantidad: z.object({ local_id: z.string().min(1).max(100) }).optional(),
+  })),
   operacion_pos: z.object({ id: z.uuid(), vendedor_id: z.string().min(1).max(100) }),
 });
 
